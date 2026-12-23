@@ -1,0 +1,8 @@
+node_modules/
+dist/
+test-results/
+playwright-report/
+*.local
+# reference models belong to their authors: never commit them
+*.stl
+*.blend

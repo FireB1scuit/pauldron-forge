@@ -1,0 +1,631 @@
+// Builds a finished pad. All decoration is a height above the measured dome, so
+// nothing can float or drift; the hollow, gluing face and cut-outs are then
+// taken from the plain measured shape, so the fit never changes.
+import type { ManifoldToplevel, Manifold } from 'manifold-3d'
+import { artKey, type Art, type Design, type SymbolLayer, type Trim } from '../design'
+import {
+  CUT_CURVE, HINGE, clamp, localCoords, surfaceFor,
+  type Frame, type Grid, type PadSurface, type V3,
+} from './surface'
+import {
+  LAYOUTS, STAMPED, STAMP_DETAILS, cov, detailAt, detailPeriod, edgeAt, hash, lattice, patternAt, profileAt, stamp,
+} from './patterns'
+import { ART_PX, MASK_N, reliefAt, sample, type ArtField } from './relief'
+
+export type Quality = 'draft' | 'fine' | 'print'
+const GRID: Record<Quality, [number, number]> = { draft: [270, 170], fine: [560, 360], print: [840, 540] }
+
+/** Thinnest wall any carving may leave behind. */
+const MIN_WALL = 0.4
+
+export type Fields = (a: Art) => ArtField | undefined
+
+export interface BuiltPad {
+  vertices: Float32Array // x y z, normal xyz, weights (trim, symbol, detail)
+  triangles: Uint32Array
+  mergeFrom: Uint32Array
+  mergeTo: Uint32Array
+  volume: number
+  size: V3
+  warnings: string[]
+}
+
+const STRIDE = 9
+
+// ------------------------------------------------------------------ trim paths
+
+interface Path { pts: V3[]; len: Float64Array; total: number }
+
+function makePath(pts: V3[]): Path {
+  const len = new Float64Array(pts.length)
+  for (let i = 1; i < pts.length; i++)
+    len[i] = len[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2])
+  return { pts, len, total: len[pts.length - 1] }
+}
+function along(p: Path, s: number): V3 {
+  s = clamp(s, 0, p.total)
+  let lo = 0, hi = p.pts.length - 1
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (p.len[m] <= s) lo = m; else hi = m }
+  const g = (s - p.len[lo]) / (p.len[hi] - p.len[lo] || 1), a = p.pts[lo], b = p.pts[hi]
+  return [a[0] + g * (b[0] - a[0]), a[1] + g * (b[1] - a[1]), a[2] + g * (b[2] - a[2])]
+}
+/** Distance along the path of the point nearest to (x, y, z). */
+function project(p: Path, x: number, y: number, z: number): number {
+  const n = p.pts.length, step = 10
+  const d2 = (i: number) => (p.pts[i][0] - x) ** 2 + (p.pts[i][1] - y) ** 2 + (p.pts[i][2] - z) ** 2
+  let bi = 0, bd = Infinity
+  for (let i = 0; i < n; i += step) { const d = d2(i); if (d < bd) { bd = d; bi = i } }
+  for (let i = Math.max(0, bi - step), e = Math.min(n - 1, bi + step); i <= e; i++) { const d = d2(i); if (d < bd) { bd = d; bi = i } }
+  const a = p.pts[Math.max(0, bi - 1)], b = p.pts[Math.min(n - 1, bi + 1)]
+  const la = p.len[Math.max(0, bi - 1)], lb = p.len[Math.min(n - 1, bi + 1)]
+  const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2]
+  const k = ((x - a[0]) * dx + (y - a[1]) * dy + (z - a[2]) * dz) / (dx * dx + dy * dy + dz * dz || 1)
+  return la + k * (lb - la)
+}
+
+/** Distance from the Phobos cut-out's edge; positive on the pad. */
+function cutDistance(y: number, z: number): number {
+  let best = Infinity, sign = 1
+  for (let i = 1; i < CUT_CURVE.length; i++) {
+    const a = CUT_CURVE[i - 1], b = CUT_CURVE[i]
+    const dx = b[0] - a[0], dy = b[1] - a[1]
+    const k = clamp(((y - a[0]) * dx + (z - a[1]) * dy) / (dx * dx + dy * dy), 0, 1)
+    const ex = y - a[0] - k * dx, ey = z - a[1] - k * dy, d = ex * ex + ey * ey
+    if (d < best) { best = d; sign = dx * ey - dy * ex >= 0 ? 1 : -1 }
+  }
+  return sign * Math.sqrt(best)
+}
+
+/** Everything about where the two trims run on this pad. */
+class TrimMap {
+  wu: number; wl: number; hasU: boolean; hasL: boolean
+  upper: Path; lower: Path
+  private stepSide: number
+  constructor(readonly d: Design, readonly surf: PadSurface) {
+    this.hasU = d.upper.profile !== 'none'
+    this.hasL = d.lower.profile !== 'none'
+    this.wu = this.hasU ? d.upper.width : 0
+    this.wl = this.hasL ? d.lower.width : 0
+    this.stepSide = d.side === 'left' ? 1 : -1
+    this.upper = this.upperPath()
+    this.lower = this.lowerPath()
+  }
+  /** Where the pad's body-side edge really is at this spot (the clearance step moves it). */
+  inset(x: number, z: number) {
+    const st = this.surf.spec.step
+    return st && z < st.height && x * this.stepSide > 0 ? st.depth : 0
+  }
+  /** Trim width, measured from the gluing face. Keeps a usable band beside the step. */
+  upperLimit(x: number, z: number) {
+    const i = this.inset(x, z)
+    return i ? Math.max(this.wu, i + Math.min(0.7, this.wu)) : this.wu
+  }
+  /** Distance in from the body-side edge, following the Phobos cut-out. */
+  upperDist(y: number, z: number) {
+    return this.surf.spec.sideCut && z < 5.5 ? Math.min(y, cutDistance(y, z)) : y
+  }
+  private upperPath(): Path {
+    // front-to-back over the top, along the middle of the band (screen left to right on the outside view)
+    const right: V3[] = []
+    const { surf } = this
+    const c = Math.max(0.05, this.wu / 2), top = surf.topAt(c), zMin = this.wl
+    const push = (y: number, z: number) => { const x = surf.xAt(y, z); if (x >= 0) right.push([x, y, z]) }
+    for (let i = 0; i <= 240; i++) {
+      const z = top * Math.sin((1 - i / 240) * (Math.PI / 2)) * 0.99999
+      if (z < zMin) break
+      if (surf.spec.sideCut && cutDistance(c, z) < c) break
+      push(c, z)
+    }
+    if (surf.spec.sideCut) {
+      for (let i = 1; i < CUT_CURVE.length; i++) {
+        const [a, b] = [CUT_CURVE[i - 1], CUT_CURVE[i]]
+        const l = Math.hypot(b[0] - a[0], b[1] - a[1])
+        const y = b[0] - ((b[1] - a[1]) / l) * c, z = b[1] + ((b[0] - a[0]) / l) * c
+        if (y > c && z > zMin) push(y, z)
+      }
+    } else if (surf.spec.step) {
+      for (const p of right) { // run down the middle of what's left beside the step
+        if (p[2] >= surf.spec.step.height) continue
+        const y = (surf.spec.step.depth + this.upperLimit(this.stepSide, p[2])) / 2
+        p[1] = y; p[0] = surf.xAt(y, p[2])
+      }
+    }
+    const plainSide = right.map((p): V3 => surf.spec.step && p[2] < surf.spec.step.height ? [surf.xAt(c, p[2]), c, p[2]] : p)
+    const front = this.stepSide > 0 ? right : plainSide, back = this.stepSide > 0 ? plainSide : right
+    // +X is on the left as seen from outside
+    return makePath([...front.slice().reverse(), ...back.slice(1).map((p): V3 => [-p[0], p[1], p[2]])])
+  }
+  private lowerPath(): Path {
+    const { surf } = this, z = Math.max(0.02, this.wl / 2), pts: V3[] = []
+    const y0 = surf.spec.sideCut ? 1.9 : 0
+    const N = 200, yMax = surf.xAt(0, z)
+    for (let i = 0; i <= N; i++) {
+      const b = (i / N) * Math.PI
+      const f = surf.frameAt([Math.cos(b) * yMax, Math.sin(b) * surf.spec.dome.d, z])
+      if (f.p[1] >= y0) pts.push([f.p[0], f.p[1], z])
+    }
+    return makePath(pts)
+  }
+}
+
+// ------------------------------------------------------------------ heights
+
+interface Placed { layer: SymbolLayer; field: ArtField; frame: Frame; mm: number; cos: number; sin: number; reach: number; thick: number }
+
+function placeSymbols(d: Design, surf: PadSurface, fields: Fields): Placed[] {
+  const out: Placed[] = []
+  for (const layer of d.symbols) {
+    const field = !layer.hidden && fields(layer.art)
+    if (!field) continue
+    const mm = layer.size / ART_PX, r = (layer.rotation * Math.PI) / 180
+    const plate = layer.plate === 'none' ? 0 : (layer.size / 2) * layer.plateSize * 1.45
+    const art = Math.hypot(field.halfW * layer.stretch, field.halfH) * mm + Math.max(0, layer.weight)
+    out.push({
+      layer, field, frame: surf.walk(surf.centre, layer.x, layer.y), mm, cos: Math.cos(r), sin: Math.sin(r),
+      reach: Math.max(art, plate) + Math.max(0, layer.gap) + 0.15, thick: field.thickest * mm + layer.weight,
+    })
+  }
+  return out
+}
+
+/** Signed distance (mm, + inside) to a backing plate of radius r. */
+export function plateDist(shape: SymbolLayer['plate'], a: number, b: number, r: number): number {
+  switch (shape) {
+    case 'circle': return r - Math.hypot(a, b)
+    case 'ring': return r * 0.09 - Math.abs(Math.hypot(a, b) - r * 0.94)
+    case 'square': return r * 0.9 - Math.max(Math.abs(a), Math.abs(b))
+    case 'diamond': return (r * 1.3 - Math.abs(a) - Math.abs(b)) * 0.7071
+    case 'hex': return r * 0.92 - Math.max(Math.abs(b), Math.abs(b) * 0.5 + Math.abs(a) * 0.866)
+    case 'shield': {
+      const w = r * 0.88, top = r * 0.95 - b, x = Math.abs(a)
+      if (b > 0) return Math.min(top, w - x)
+      // lower half: two arcs meeting at a point
+      const R = w * 1.45, cx = w - R
+      return Math.min(top, R - Math.hypot(x - cx, b))
+    }
+    default: return -1e3
+  }
+}
+
+/** Local artwork coordinates of a surface point, in unrotated millimetres. */
+function toLayer(p: Placed, pos: Float32Array, nrm: Float32Array, o: number): [number, number] {
+  const [a, b] = localCoords(p.frame, pos, nrm, o)
+  // clockwise-positive rotation as seen from outside
+  return [a * p.cos - b * p.sin, a * p.sin + b * p.cos]
+}
+
+function layerDist(p: Placed, a: number, b: number): number {
+  const u = ((p.layer.flip ? -a : a) / p.layer.stretch) / p.mm + MASK_N / 2, v = MASK_N / 2 - b / p.mm
+  return sample(p.field.dist, u, v) * p.mm * Math.min(1, p.layer.stretch) + p.layer.weight
+}
+
+interface Heights { h: Float32Array; w: Float32Array; warnings: string[] }
+
+export function computeHeights(d: Design, surf: PadSurface, g: Grid, fields: Fields): Heights {
+  const N = g.nu * g.nv, { pos, nrm } = g
+  const h = new Float32Array(N), w = new Float32Array(N * 3)
+  const warnings: string[] = []
+  const map = new TrimMap(d, surf)
+  const e = meshStep(g) * 2 // edge softness: every wall is a clean two-cell ramp
+  const placed = placeSymbols(d, surf, fields)
+  const { upper: U, lower: L, surface: S } = d
+  const { dome, spec } = { dome: surf.spec.dome, spec: surf.spec }
+
+  // distance (mm) into the panel from the nearest trim edge
+  const panel = new Float32Array(N)
+  const keep = new Float32Array(N).fill(1) // 0 where a symbol keeps patterns away
+
+  // --- symbols reserve their space first
+  for (const p of placed) {
+    if (p.layer.height === 0 && p.layer.plate === 'none') continue
+    forNear(g, surf, p.frame.p, p.reach, (i) => {
+      const [a, b] = toLayer(p, pos, nrm, i * 3)
+      let q = layerDist(p, a, b)
+      if (p.layer.plate !== 'none') q = Math.max(q, plateDist(p.layer.plate, a, b, (p.layer.size / 2) * p.layer.plateSize))
+      const k = 1 - cov(q + p.layer.gap, e)
+      if (k < keep[i]) keep[i] = k
+    })
+  }
+
+  // --- trims
+  const per = (t: Trim, path: Path) => path.total / Math.max(1, Math.round(path.total / detailPeriod(t.detail, t.detailSize)))
+  const zU = (U.detailSize * per(U, map.upper)) / detailPeriod(U.detail, U.detailSize)
+  const zL = (L.detailSize * per(L, map.lower)) / detailPeriod(L.detail, L.detailSize)
+  const eU = map.upper.total / Math.max(1, Math.round(map.upper.total / U.edgeSize))
+  const eL = map.lower.total / Math.max(1, Math.round(map.lower.total / L.edgeSize))
+  const runU = map.hasU && U.detail !== 'none' && !STAMP_DETAILS.has(U.detail)
+  const runL = map.hasL && L.detail !== 'none' && !STAMP_DETAILS.has(L.detail)
+  const reachU = (map.hasU ? U.edgeDepth : 0) + 0.8
+  const cut = { a: 0, b: map.upper.total }
+  if (U.crest > 0) { cut.a = U.crestFrom * map.upper.total; cut.b = U.crestTo * map.upper.total }
+
+  for (let i = 0; i < N; i++) {
+    const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2]
+    if (y < -0.4 || z < -2.4) continue
+    const du = map.upperDist(y, z)
+    let hu = 0, cu = 0, hl = 0, cl = 0, det = 0
+    let lim = map.upperLimit(x, z), limL = map.wl
+    const nearU = du < lim + reachU, needS = nearU && (runU || U.edge !== 'straight' || U.crest > 0)
+    const su = needS ? project(map.upper, x, y, z) : 0
+    if (map.hasU && nearU) {
+      if (U.edge !== 'straight') lim += U.edgeDepth * edgeAt(U.edge, su - map.upper.total / 2, eU)
+      if (U.block) {
+        const bx = 1.5 - (clamp(du - map.wu, 0, 1) * 0.2)
+        if (z > dome.h * 0.6) lim = Math.max(lim, map.wu + Math.min(1, cov(bx - Math.abs(x), e)))
+      }
+      cu = cov(lim - du, e)
+      const from = map.inset(x, z), base = map.upperLimit(x, z)
+      hu = U.height * profileAt(U.profile, (du - from) / (Math.max(lim, base) - from), base - from, e)
+      if (runU && cu > 0) {
+        const mid = (from + base) / 2
+        const v = detailAt(U.detail, su - map.upper.total / 2, du - mid, base - from, zU, e) * cu
+        hu += U.detailHeight * v; det = v
+      }
+    }
+    if (map.hasL && z < limL + L.edgeDepth + 0.6) {
+      const sl = runL || L.edge !== 'straight' ? project(map.lower, x, y, Math.max(z, 0)) - map.lower.total / 2 : 0
+      if (L.edge !== 'straight') limL += L.edgeDepth * edgeAt(L.edge, sl, eL)
+      if (L.plate) {
+        const inX = L.plateWidth / 2 - Math.abs(g.s[i]) - Math.max(0, z - map.wl) * 0.35
+        limL = Math.max(limL, map.wl + L.plateRise * cov(inX, e))
+      }
+      cl = cov(limL - z, e)
+      const q = z / Math.max(limL, map.wl)
+      hl = L.height * profileAt(L.profile, q, map.wl, e)
+      if (L.flare > 0) hl += L.flare * Math.pow(clamp(1 - z / map.wl, 0, 1), 1.6)
+      if (runL && cl > 0 && z > 0) {
+        const clear = L.plate ? 1 - cov(L.plateWidth / 2 + 0.15 - Math.abs(g.s[i]), e) : 1
+        const v = detailAt(L.detail, sl, z - map.wl / 2, map.wl, zL, e) * cl * clear
+        hl += L.detailHeight * v; det = Math.max(det, v)
+      }
+    }
+    if (L.plate) {
+      const b = Math.min(L.plateWidth / 2 - Math.abs(g.s[i]) - Math.max(0, z - map.wl) * 0.35, map.wl + L.plateRise - z)
+      const c = cov(b, e)
+      if (c > 0) { hl = Math.max(hl, L.plateHeight + (map.hasL ? L.height : 0)) * c + hl * (1 - c); cl = Math.max(cl, c) }
+    }
+    let v = hu * cu * (1 - cl) + hl * cl
+    let tw = Math.max(cu, cl)
+    if (U.crest > 0 && du < U.crestWidth + 0.3) {
+      const from = map.inset(x, z)
+      const c = cov(U.crestWidth + from - du, e) * cov(su - cut.a, e) * (cut.b >= map.upper.total - 0.01 ? 1 : cov(cut.b - su, e))
+      v += U.crest * c; tw = Math.max(tw, c)
+    }
+    h[i] = v
+    w[i * 3] = tw; w[i * 3 + 2] = det
+    panel[i] = Math.min(map.hasL || L.plate ? z - limL : 1e3, map.hasU ? du - lim : du + 0.2)
+  }
+
+  // --- surface pattern, on the panel only
+  const flatPos = (i: number): [number, number] => {
+    const r = (S.rotation * Math.PI) / 180, cos = Math.cos(r), sin = Math.sin(r)
+    const s = g.s[i], t = g.t[i] - (LAYOUTS.has(S.pattern) ? layoutMid : map.wl)
+    return [s * cos - t * sin, s * sin + t * cos]
+  }
+  const layoutMid = surf.unroll(0, dome.h * 0.46)[1]
+  const carve = clamp(S.height, -(spec.wall - MIN_WALL), 2)
+  if (S.pattern !== 'smooth' && carve !== 0 && !STAMPED.has(S.pattern)) {
+    for (let i = 0; i < N; i++) {
+      if (panel[i] < S.margin - e || keep[i] === 0) continue
+      const [s, t] = flatPos(i)
+      const v = patternAt(S.pattern, s, t, S.size, e, S.seed) * cov(panel[i] - S.margin, e) * keep[i]
+      h[i] += carve * v
+      w[i * 3 + 2] = Math.max(w[i * 3 + 2], v)
+    }
+  }
+
+  const stampAt = (at: V3, kind: Parameters<typeof stamp>[0], r: number, height: number, art: ArtField | undefined, turn: V3 | null) => {
+    const f = surf.frameAt(at)
+    if (turn) { // point "up" away from the trim's edge
+      const k = turn[0] * f.n[0] + turn[1] * f.n[1] + turn[2] * f.n[2]
+      const v: V3 = [turn[0] - k * f.n[0], turn[1] - k * f.n[1], turn[2] - k * f.n[2]], l = Math.hypot(...v)
+      if (l > 1e-3) {
+        f.up = [v[0] / l, v[1] / l, v[2] / l]
+        f.right = [f.up[1] * f.n[2] - f.up[2] * f.n[1], f.up[2] * f.n[0] - f.up[0] * f.n[2], f.up[0] * f.n[1] - f.up[1] * f.n[0]]
+      }
+    }
+    const [ci, cj] = surf.nearest(g, f.p), ground = h[cj * g.nu + ci]
+    const mm = (2 * r) / ART_PX
+    forNear(g, surf, f.p, r * 1.5, (i) => {
+      const [a, b] = localCoords(f, pos, nrm, i * 3)
+      const v = art
+        ? reliefAt('round', sample(art.dist, a / mm + MASK_N / 2, MASK_N / 2 - b / mm) * mm, 0.6, art.thickest * mm, e)
+        : stamp(kind, a, b, r, e)
+      if (v <= 0) return
+      h[i] = height >= 0 ? Math.max(h[i], ground + height * v) : Math.min(h[i], ground + height * v)
+      w[i * 3 + 2] = Math.max(w[i * 3 + 2], Math.min(1, v * 3))
+    })
+  }
+
+  if (STAMPED.has(S.pattern) && carve !== 0) {
+    const art = S.pattern === 'icon' ? fields(S.art) : undefined
+    if (S.pattern !== 'icon' || art) {
+      const gap = Math.max(S.size, 0.5), r = gap * (S.pattern === 'icon' ? 0.42 : S.pattern === 'rivets' ? 0.2 : 0.3)
+      const rot = (S.rotation * Math.PI) / 180, cos = Math.cos(rot), sin = Math.sin(rot)
+      const sites = lattice(gap, 11, 13)
+      // start rows just clear of the lower trim, centred on the pad
+      const lift = map.wl + S.margin + r * 1.05
+      const todo: V3[] = []
+      for (const [ls, lt] of sites) {
+        const s = ls * cos + lt * sin, t = lift + (-ls * sin + lt * cos)
+        const p = unrollInverse(g, s, t)
+        if (p < 0) continue
+        if (panel[p] < S.margin + r * 0.9) continue
+        const at: V3 = [pos[p * 3], pos[p * 3 + 1], pos[p * 3 + 2]]
+        let free = true
+        for (const q of placed) {
+          if (q.layer.height === 0 && q.layer.plate === 'none') continue
+          const [a, b] = toLayer(q, pos, nrm, p * 3)
+          let k = layerDist(q, a, b)
+          if (q.layer.plate !== 'none') k = Math.max(k, plateDist(q.layer.plate, a, b, (q.layer.size / 2) * q.layer.plateSize))
+          if (k > -(q.layer.gap + r)) { free = false; break }
+        }
+        if (free) todo.push(at)
+      }
+      for (const at of todo) stampAt(at, S.pattern, r, carve, art, null)
+    }
+  }
+
+  // --- rivets and other separate pieces along the trims
+  const stud = (t: Trim, path: Path, upper: boolean, skip?: (p: V3) => boolean) => {
+    if (t.profile === 'none' || !STAMP_DETAILS.has(t.detail) || t.detailHeight === 0) return
+    const art = t.detail === 'icon' ? fields(t.detailArt) : undefined
+    if (t.detail === 'icon' && !art) return
+    const r = Math.min(t.detailSize, t.width * 1.1) / 2
+    const inset = Math.max(r * 1.3, t.width * 0.5)
+    const room = path.total - 2 * inset
+    let n = Math.max(1, Math.round(room / Math.max(t.detailGap, r * 2.05)))
+    if (n % 2) n++ // an even count of gaps keeps one piece in the exact centre
+    for (let k = 0; k <= n; k++) {
+      const at = along(path, inset + (room * k) / n)
+      if (skip?.(at)) continue
+      stampAt(at, t.detail, r, t.detailHeight, art, upper ? [0, 1, 0] : [0, 0, 1])
+    }
+  }
+  stud(U, map.upper, true)
+  stud(L, map.lower, false, L.plate ? (p) => Math.abs(surf.unroll(p[0], p[2])[0]) < L.plateWidth / 2 + L.detailSize * 0.6 : undefined)
+
+  // --- symbols
+  for (const p of placed) {
+    const { layer } = p
+    const lh = Math.max(layer.height, -(spec.wall - MIN_WALL))
+    const pr = (layer.size / 2) * layer.plateSize
+    forNear(g, surf, p.frame.p, p.reach, (i) => {
+      const [a, b] = toLayer(p, pos, nrm, i * 3)
+      if (layer.plate !== 'none') {
+        const c = cov(plateDist(layer.plate, a, b, pr), e)
+        h[i] += layer.plateHeight * c
+        w[i * 3] = Math.max(w[i * 3], c * 0.999)
+      }
+      const dist = layerDist(p, a, b)
+      if (dist < -e) return
+      let v = reliefAt(layer.relief, dist, layer.soft, p.thick, e)
+      if (layer.relief === 'depth' && p.field.lum) {
+        const u = (layer.flip ? -a : a) / layer.stretch / p.mm + MASK_N / 2
+        v = cov(dist, e) * (0.08 + 0.92 * sample(p.field.lum, u, MASK_N / 2 - b / p.mm))
+      }
+      h[i] += lh * v
+      w[i * 3 + 1] = Math.max(w[i * 3 + 1], cov(dist, e))
+    })
+    if (layer.size * Math.min(1, layer.stretch) < 1.5) warnings.push('A symbol is under 1.5 mm wide, so its detail may not print.')
+  }
+
+  // --- battle damage goes over everything
+  if (S.scratches || S.dents || S.bullets || S.chips) wear(d, surf, g, map, h, e)
+
+  const lo = -(spec.wall - MIN_WALL)
+  let clipped = false
+  for (let i = 0; i < N; i++) {
+    if (h[i] < lo) { h[i] = lo; clipped = true }
+    else if (h[i] > 4) h[i] = 4
+  }
+  if (clipped) warnings.push(`Carving was limited so the wall stays at least ${MIN_WALL} mm thick.`)
+  return { h, w, warnings }
+}
+
+function wear(d: Design, surf: PadSurface, g: Grid, map: TrimMap, h: Float32Array, e: number) {
+  const S = d.surface, { pos, nrm } = g, seed = S.seed * 101
+  const topT = surf.unroll(0, surf.spec.dome.h * 0.93)[1]
+  const spot = (k: number, salt: number): V3 | null => {
+    const p = unrollInverse(g, (hash(k, salt, seed) - 0.5) * 11, hash(k, salt + 1, seed) * topT)
+    return p < 0 ? null : [pos[p * 3], pos[p * 3 + 1], pos[p * 3 + 2]]
+  }
+  for (let k = 0; k < S.dents; k++) {
+    const at = spot(k, 10)
+    if (!at) continue
+    const f = surf.frameAt(at), r = 0.5 + hash(k, 12, seed) * 0.9, squash = 0.6 + hash(k, 13, seed) * 0.4
+    forNear(g, surf, f.p, r * 1.1, (i) => {
+      const [a, b] = localCoords(f, pos, nrm, i * 3), q = Math.hypot(a, b / squash) / r
+      if (q < 1) h[i] -= S.wearDepth * 0.8 * (1 - q * q) ** 2
+    })
+  }
+  for (let k = 0; k < S.bullets; k++) {
+    const at = spot(k, 20)
+    if (!at) continue
+    const f = surf.frameAt(at), r = 0.28 + hash(k, 22, seed) * 0.2, ph = hash(k, 23, seed) * 6
+    forNear(g, surf, f.p, r * 2.4, (i) => {
+      const [a, b] = localCoords(f, pos, nrm, i * 3)
+      const q = Math.hypot(a, b) / (r * (1 + 0.07 * Math.sin(Math.atan2(b, a) * 3 + ph)))
+      if (q < 1) h[i] -= S.wearDepth * 1.6 * Math.sqrt(1 - q * q)
+      else if (q < 1.6) h[i] += S.wearDepth * 0.3 * Math.sin(((q - 1) / 0.6) * Math.PI)
+    })
+  }
+  for (let k = 0; k < S.scratches; k++) {
+    const at = spot(k, 30)
+    if (!at) continue
+    const f = surf.frameAt(at), len = 0.8 + hash(k, 32, seed) ** 2 * 3.5, an = (hash(k, 33, seed) - 0.5) * 2.4 + 0.7
+    const wd = Math.max(e * 1.4, 0.07 + hash(k, 34, seed) * 0.12), dep = S.wearDepth * (0.5 + 0.7 * hash(k, 35, seed))
+    const c = Math.cos(an), sn = Math.sin(an), bow = (hash(k, 36, seed) - 0.5) * 0.12
+    forNear(g, surf, f.p, len / 2 + 0.3, (i) => {
+      const [a, b] = localCoords(f, pos, nrm, i * 3), u = a * c + b * sn, v = -a * sn + b * c - bow * u * u
+      const q = 1 - (u / (len / 2)) ** 2
+      if (q <= 0) return
+      const m = Math.abs(v) / (wd * (0.35 + 0.65 * q))
+      if (m < 1) h[i] -= dep * (1 - m) * Math.min(1, q * 1.6)
+    })
+  }
+  for (let k = 0; k < S.chips; k++) { // bites out of the trim's inner edge
+    const upper = map.hasU && (!map.hasL || hash(k, 40, seed) < 0.65), path = upper ? map.upper : map.lower
+    if (!map.hasU && !map.hasL) return
+    const at = along(path, (0.04 + 0.92 * hash(k, 41, seed)) * path.total)
+    const off = (upper ? d.upper.width : d.lower.width) / 2
+    const f = surf.frameAt(upper ? [at[0], at[1] + off, at[2]] : [at[0], at[1], at[2] + off])
+    const r = 0.18 + hash(k, 42, seed) * 0.3, ph = hash(k, 43, seed) * 6
+    forNear(g, surf, f.p, r * 1.5, (i) => {
+      const [a, b] = localCoords(f, pos, nrm, i * 3)
+      const q = Math.hypot(a, b) / (r * (1 + 0.25 * Math.sin(Math.atan2(b, a) * 3 + ph)))
+      if (q < 1 && h[i] > 0) h[i] = Math.max(0, h[i] - S.wearDepth * 2 * (1 - q * q))
+    })
+  }
+}
+
+/** Typical spacing between mesh points across the middle of the pad. */
+function meshStep(g: Grid) {
+  const o = ((g.nv * 0.45) | 0) * g.nu + (g.nu >> 1), p = g.pos
+  const gap = (a: number, b: number) => Math.hypot(p[a * 3] - p[b * 3], p[a * 3 + 1] - p[b * 3 + 1], p[a * 3 + 2] - p[b * 3 + 2])
+  return Math.max(gap(o, o + 1), gap(o, o + g.nu))
+}
+
+/** Visit every grid vertex within r of a surface point. */
+function forNear(g: Grid, surf: PadSurface, p: V3, r: number, fn: (i: number) => void) {
+  const [ci, cj] = surf.nearest(g, p), { nu, nv, pos } = g
+  const r2 = r * r
+  const hit = (i: number, j: number) => {
+    const o = (j * nu + i) * 3
+    return (pos[o] - p[0]) ** 2 + (pos[o + 1] - p[1]) ** 2 + (pos[o + 2] - p[2]) ** 2 <= r2
+  }
+  // grow the window until a whole ring of it is out of range
+  const row = (j: number) => {
+    let any = false
+    for (let dir = 1; dir >= -1; dir -= 2) {
+      let miss = 0
+      for (let i = dir > 0 ? ci : ci - 1; i >= 0 && i < nu; i += dir) {
+        if (hit(i, j)) { fn(j * nu + i); any = true; miss = 0 }
+        else if (++miss > nu * 0.25) break
+      }
+    }
+    return any
+  }
+  let miss = 0
+  for (let j = cj; j < nv && miss < nv * 0.12; j++) miss = row(j) ? 0 : miss + 1
+  miss = 0
+  for (let j = cj - 1; j >= 0 && miss < nv * 0.12; j--) miss = row(j) ? 0 : miss + 1
+}
+
+/** Grid vertex at unrolled position (s, t), or -1 if that's off the pad. */
+function unrollInverse(g: Grid, s: number, t: number): number {
+  const { nu, nv } = g
+  let best = -1, bd = Infinity
+  const test = (i: number, j: number) => {
+    const o = j * nu + i
+    if (g.pos[o * 3 + 1] < 0 || g.pos[o * 3 + 2] < 0) return
+    const d = (g.s[o] - s) ** 2 + (g.t[o] - t) ** 2
+    if (d < bd) { bd = d; best = o }
+  }
+  const st = 8
+  for (let j = 0; j < nv; j += st) for (let i = 0; i < nu; i += st) test(i, j)
+  if (best < 0) return -1
+  const bi = best % nu, bj = (best / nu) | 0
+  for (let j = Math.max(0, bj - st); j <= Math.min(nv - 1, bj + st); j++)
+    for (let i = Math.max(0, bi - st); i <= Math.min(nu - 1, bi + st); i++) test(i, j)
+  return bd < 0.02 ? best : -1
+}
+
+// ------------------------------------------------------------------ solids
+
+/** The space under a displaced dome, closed back to the hinge point. */
+function lump(M: ManifoldToplevel, g: Grid, h: Float32Array | number, w?: Float32Array): Manifold {
+  const { nu, nv, pos, nrm } = g, N = nu * nv
+  const verts = new Float32Array((N + 1) * (w ? STRIDE : 3)), st = w ? STRIDE : 3
+  for (let i = 0; i < N; i++) {
+    const k = typeof h === 'number' ? h : h[i]
+    for (let c = 0; c < 3; c++) verts[i * st + c] = pos[i * 3 + c] + k * nrm[i * 3 + c]
+    if (w) for (let c = 0; c < 3; c++) verts[i * st + 6 + c] = w[i * 3 + c]
+  }
+  for (let c = 0; c < 3; c++) verts[N * st + c] = HINGE[c]
+  const tris = new Uint32Array(((nu - 1) * (nv - 1) * 2 + 2 * (nu - 1 + nv - 1)) * 3)
+  let k = 0
+  const add = (a: number, b: number, c: number) => { tris[k++] = a; tris[k++] = b; tris[k++] = c }
+  for (let j = 0; j < nv - 1; j++)
+    for (let i = 0; i < nu - 1; i++) {
+      const a = j * nu + i, b = a + 1, c = a + nu, dd = c + 1
+      // split each cell along its flatter diagonal so crisp edges stay crisp
+      const flip = typeof h !== 'number' && Math.abs(h[a] - h[dd]) > Math.abs(h[b] - h[c])
+      if (flip) { add(a, c, b); add(b, c, dd) } else { add(a, dd, b); add(a, c, dd) }
+    }
+  for (let i = 0; i < nu - 1; i++) { add(i, i + 1, N); const t = (nv - 1) * nu + i; add(t + 1, t, N) }
+  for (let j = 0; j < nv - 1; j++) { const a = j * nu; add(a + nu, a, N); add(a + nu - 1, a + 2 * nu - 1, N) }
+  const mesh = new M.Mesh({ numProp: st, vertProperties: verts, triVerts: tris })
+  let m = new M.Manifold(mesh)
+  if (m.volume() < 0) {
+    m.delete()
+    for (let i = 0; i < tris.length; i += 3) { const x = tris[i]; tris[i] = tris[i + 1]; tris[i + 1] = x }
+    m = new M.Manifold(new M.Mesh({ numProp: st, vertProperties: verts, triVerts: tris }))
+  }
+  return m
+}
+
+const masks = new Map<string, Manifold>()
+/** The pad's fixed parts: gluing face, bottom edge, hollow, tab and cut-outs. */
+function maskFor(M: ManifoldToplevel, d: Design, surf: PadSurface): Manifold {
+  const { spec } = surf, tab = d.lower.tab && !!spec.tab
+  const key = `${spec.key}|${d.side}|${tab}`
+  const old = masks.get(key)
+  if (old) return old
+  const box = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number) =>
+    M.Manifold.cube([x1 - x0, y1 - y0, z1 - z0]).translate([x0, y0, z0])
+  /** Extrude a (y, z) outline along x. */
+  const prismX = (pts: [number, number][]) =>
+    new M.CrossSection([pts]).extrude(24, 0, 0, [1, 1], true).transform([0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 1])
+  let m = box(-12, 12, 0, 14, 0, 16)
+  if (tab) {
+    const { top, bottom, drop } = spec.tab!
+    // an (x, z) outline extruded along y
+    const t = new M.CrossSection([[[-top, 0.2], [-top, 0], [-bottom, -drop], [bottom, -drop], [top, 0], [top, 0.2]]])
+      .extrude(14).transform([1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, spec.dome.d / 2, 0, 1])
+    m = m.add(t)
+  }
+  m = m.subtract(lump(M, surf.grid(150, 140), -spec.wall))
+  if (spec.step) {
+    const s = d.side === 'left' ? 1 : -1
+    m = m.subtract(box(s > 0 ? 0 : -12, s > 0 ? 12 : 0, -1, spec.step.depth, -1, spec.step.height))
+  }
+  if (spec.sideCut) {
+    const pts: [number, number][] = [[-1, -1], [1.9, -1], ...CUT_CURVE.slice().reverse(), [-1, 3.2]] // anticlockwise
+    m = m.subtract(prismX(pts))
+  }
+  masks.set(key, m)
+  return m
+}
+
+export function buildPad(M: ManifoldToplevel, d: Design, quality: Quality, fields: Fields): BuiltPad {
+  const surf = surfaceFor(d)
+  const g = surf.grid(...GRID[quality])
+  const { h, w, warnings } = computeHeights(d, surf, g, fields)
+  const skin = lump(M, g, h, w)
+  const cut = skin.intersect(maskFor(M, d, surf))
+  skin.delete()
+  const status = cut.status()
+  if (status !== 'NoError') throw new Error(`Could not build a solid pad (${status})`)
+  const parts = cut.decompose()
+  let body = cut
+  if (parts.length > 1) {
+    body = parts.reduce((a, b) => (a.volume() > b.volume() ? a : b))
+  }
+  const shaded = body.calculateNormals(38)
+  const mesh = shaded.getMesh(), bb = body.boundingBox()
+  const out: BuiltPad = {
+    vertices: mesh.vertProperties.slice(), triangles: mesh.triVerts.slice(),
+    mergeFrom: mesh.mergeFromVert?.slice() ?? new Uint32Array(), mergeTo: mesh.mergeToVert?.slice() ?? new Uint32Array(),
+    volume: body.volume(),
+    size: [bb.max[0] - bb.min[0], bb.max[1] - bb.min[1], bb.max[2] - bb.min[2]],
+    warnings: [...new Set(warnings)],
+  }
+  for (const p of parts) p.delete()
+  shaded.delete()
+  if (parts.length) cut.delete()
+  return out
+}
+
+/** Which artwork a build still needs. */
+export const missingArt = (arts: Art[], has: (key: string) => boolean) => arts.filter((a) => !has(artKey(a)))
