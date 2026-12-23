@@ -110,6 +110,7 @@ function TrimBody({ t, set, which }: { t: Trim; set: (p: Partial<Trim>) => void;
         <Slider label="Width" value={t.width} min={0.4} max={3} on={(width) => set({ width })} />
         <Slider label="Height" value={t.height} min={0.1} max={1.2} on={(height) => set({ height })} />
       </>}
+      {t.profile === 'none' && <p className="hint">The pad is bare here. Pick a shape to add a trim, then decorate it.</p>}
     </Section>
     {t.profile !== 'none' && !isCord(t.profile) && <>
       <Section title="Decoration">
