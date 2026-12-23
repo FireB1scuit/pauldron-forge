@@ -3,6 +3,7 @@ import {
   DEFAULT_SURFACE, newDesign, newSymbol, padDefaults, type Art, type Design, type LowerTrim, type PadType,
   type Surface, type SymbolLayer, type UpperTrim,
 } from './design'
+import { specFor } from './geometry/surface'
 
 export type Tab = 'pad' | 'surface' | 'upper' | 'lower' | 'symbols' | 'finish'
 export interface Paint { on: boolean; panel: string; trim: string; symbol: string; detail: string }
@@ -127,11 +128,18 @@ export function reviveDesign(raw: unknown): Design {
     }
     return out as T
   }
+  const large = !!r.large, upper = fill(base.upper, r.upper), lower = fill(base.lower, r.lower)
+  // trim shapes that have been dropped become their closest match
+  const old: Record<string, UpperTrim['profile']> = { round: 'bevel', slope: 'flat', rope: 'double' }
+  for (const t of [upper, lower]) t.profile = old[t.profile] ?? t.profile
+  // the upper trim's width used to include the bare rim beside the clearance step
+  const step = specFor({ pad: base.pad, large }).step
+  if (((r.version as number) ?? 1) < 2 && step) upper.width = Math.max(0.7, Math.round((upper.width - step.depth) * 100) / 100)
   return {
-    version: 1, pad: base.pad,
+    version: 2, pad: base.pad,
     name: typeof r.name === 'string' ? r.name.slice(0, 80) : base.name,
-    large: !!r.large, side: r.side === 'right' ? 'right' : 'left',
-    surface: fill(DEFAULT_SURFACE, r.surface), upper: fill(base.upper, r.upper), lower: fill(base.lower, r.lower),
+    large, notches: r.notches !== false, corners: r.corners === 'upper' ? 'upper' : 'lower', side: r.side === 'right' ? 'right' : 'left',
+    surface: fill(DEFAULT_SURFACE, r.surface), upper, lower,
     symbols: (Array.isArray(r.symbols) ? r.symbols : []).filter((s) => s?.art?.kind).slice(0, 40).map((s) => {
       const def = newSymbol(s.art)
       return { ...fill(def, s), id: def.id }

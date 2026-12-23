@@ -129,6 +129,15 @@ export class Viewer {
     this.glide = { from, to: new THREE.Vector3(...VIEWS[v]).setLength(31), t: 0 }
   }
 
+  /** Put the camera anywhere; used by the scripts in e2e/. */
+  lookFrom(dir: V3, at: V3 = [0, 2.4, 3.7], dist = 31) {
+    this.glide = null
+    this.controls.minDistance = Math.min(14, dist)
+    this.controls.target.set(...at)
+    this.camera.position.set(...dir).setLength(dist).add(this.controls.target)
+    this.dirty = true
+  }
+
   setPad(b: BuiltPad, paint: Paint) {
     const geo = new THREE.BufferGeometry(), buf = new THREE.InterleavedBuffer(b.vertices, 9)
     geo.setAttribute('position', new THREE.InterleavedBufferAttribute(buf, 3, 0))

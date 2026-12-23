@@ -51,6 +51,19 @@ await p.mouse.move(mx, my); await p.mouse.down(); await p.mouse.move(mx + 50, my
 let s = (await design()).symbols[0]; ok('drag right and up moves it right and up', s.x > 0.3 && s.y > 0.3, `${s.x}, ${s.y}`); await shot('moved')
 await p.keyboard.press('ArrowLeft'); ok('arrow keys nudge', Math.abs((await design()).symbols[0].x - (s.x - 0.1)) < 0.011)
 
+// back notches, and the trim shapes on offer
+await step('Pad'); const slotted = await volume(); await p.getByText('Notches in the back edge').click(); await settle()
+ok('back notches switch off', await volume() > slotted + 1, (await volume() - slotted).toFixed(2) + ' mm³'); await p.getByText('Notches in the back edge').click(); await settle(); ok('and on again', Math.abs(await volume() - slotted) < 0.01)
+await step('Upper trim'); const shapes = (await p.getByRole('radiogroup', { name: 'Trim shape' }).innerText()).split('\n').filter(Boolean); ok('trim shapes', !shapes.some((x) => /rope|round|slope/i.test(x)) && shapes.length === 7, shapes.join(', '))
+
+// who owns the corners
+ok('no corner choice with one trim', await p.getByText('Corners belong to').count() === 0)
+await p.getByRole('radio', { name: 'Flat' }).click(); await step('Lower trim'); await p.getByRole('radio', { name: 'Stepped' }).click(); await settle()
+ok('lower trim owns corners at first', (await design()).corners === 'lower'); const cornerA = await volume()
+await p.getByRole('radio', { name: 'Upper trim', exact: true }).click(); await settle(); await shot('corners')
+ok('upper trim can own them', (await design()).corners === 'upper' && await volume() !== cornerA)
+await p.getByRole('radio', { name: 'None', exact: true }).click(); await step('Upper trim'); await p.getByRole('radio', { name: 'None', exact: true }).click(); await settle()
+
 // pads, both sides, STL files
 await step('Pad'); await p.locator('.pads button', { hasText: 'Gravis' }).click(); await settle()
 ok('symbol survives changing pad', (await design()).symbols.length === 1 && (await design()).upper.profile === 'none'); await shot('gravis')
@@ -75,11 +88,11 @@ ok('work survives a reload', d.name === 'Sergeant' && d.symbols.length === 1 && 
 await step('Pad'); await p.locator('.looks button').filter({ has: p.getByText('Riveted', { exact: true }) }).click(); await settle()
 await step('Save'); await p.locator('.saved li button').first().click(); await settle()
 ok('saved pad opens again', (await design()).upper.profile === 'none'); await shot('saved')
-await step('Upper trim'); await p.getByRole('radio', { name: 'Rope' }).click()
+await step('Upper trim'); await p.getByRole('radio', { name: 'Chain' }).click()
 await step('Save'); await p.getByText('Move or share a design').click(); await click('Copy share link')
 const link = await p.evaluate(() => navigator.clipboard.readText())
 const q = await (await b.newContext()).newPage(); await q.goto(link); await settle(q); d = await design(q)
-ok('share link opens the same pad', d.pad === 'gravis' && d.upper.profile === 'rope' && d.name === 'Sergeant', `${link.length} characters`)
+ok('share link opens the same pad', d.pad === 'gravis' && d.upper.profile === 'chain' && d.name === 'Sergeant', `${link.length} characters`)
 
 // phone
 const m = await (await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true })).newPage()

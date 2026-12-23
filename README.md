@@ -2,13 +2,13 @@
 
 Design a shoulder pad for your miniatures in the browser and download it ready to 3D print.
 
-1. **Pad**: Tacticus, Phobos, Gravis or Terminator (two sizes). Every pad starts blank.
+1. **Pad**: Tacticus, Phobos, Gravis or Terminator (two sizes). Every pad starts blank, with the kit parts' shallow notches in the back edge (you can switch them off).
 2. **Surface**: scales, studs, hexes, plating, circuitry, heraldic splits and more, plus battle damage.
-3. **Upper and lower trim**: pick a shape, then its width, height, inner edge and decoration. Each has extras such as a crest or a centre plate.
+3. **Upper and lower trim**: pick a shape, then its width, height, inner edge and decoration. Rivets, runes, links and teeth are always whole: the spacing stretches to fit. On Gravis and Terminator pads the upper trim is one even strip that starts level with the clearance step. Where the two trims meet, you choose which one owns the corners. Each has extras such as a crest or a centre plate.
 4. **Symbols**: over 4,000 to search, letters and numbers in several typefaces, or your own SVG, PNG or JPG. Drag, size and turn them on the pad, raised or carved.
 5. **Save & print**: download an STL in millimetres, keep pads in your browser, or share one as a link.
 
-Decoration never touches the gluing face or the hollow, so a pad fits the same however it is decorated.
+Decoration never touches the gluing face, its notches or the hollow, so a pad fits the same however it is decorated.
 
 ## Run it
 
@@ -21,7 +21,9 @@ npm run dev
 
 ## Put it on GitHub Pages
 
-In the repository, open **Settings → Pages** and set **Source** to **GitHub Actions**. Every push to `main` then tests, builds and publishes the site.
+In the repository, open **Settings → Pages** and set **Source** to **GitHub Actions**. Every push to `main` then tests, builds and publishes the site. On a free GitHub account the repository has to be public.
+
+If the **deploy** job fails with "GitHub Pages is switched off", that setting is missing: change it, then choose **Re-run failed jobs** on the Actions tab.
 
 ## How it works
 

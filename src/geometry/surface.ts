@@ -20,26 +20,44 @@ export interface PadSpec {
   tab?: { top: number; bottom: number; drop: number }
   step?: { depth: number; height: number }
   sideCut: boolean
+  slots: Slots
+  /** Wide notch across the inside of the bottom edge. */
+  sill?: { half: number; out: number; height: number }
+}
+
+/** Shallow slots in the pad's back edge, as measured: distances along the rim from its top, and in from its outside. */
+export interface Slots {
+  spans: [number, number][] // one side; the first runs across the middle
+  from: number; to: number; depth: number
+  round: boolean
+  end: number // solid length left at the rim's ends
+  ledge: boolean // also on the ledge of the clearance step
 }
 
 const POWER: Dome = { a: 4.35, d: 5.1, h: 8.05, p: 2.33, q: 2.034, r: 3.292, s: 2.927, n0: 2.307, n1: -0.317, flat: 0.096 }
+const SQUARE: Slots = { spans: [[-1.33, 1.33], [1.9, 4.3], [4.83, 7.1], [7.6, 12]], from: 0.29, to: 0.89, depth: 0.25, round: false, end: 0.49, ledge: false }
+const SILL = { half: 1.38, out: 4.47, height: 0.25 }
+const CAPSULE: Slots = { spans: [[-1.23, 1.23], [1.68, 4.1], [4.55, 7.72], [8.11, 12]], from: 0.37, to: 0.8, depth: 0.4, round: true, end: 0.8, ledge: false }
 const SPECS: Record<PadType | 'terminatorLarge', PadSpec> = {
-  tacticus: { key: 'tacticus', dome: POWER, wall: 1.1, sideCut: false },
-  phobos: { key: 'phobos', dome: POWER, wall: 1.1, sideCut: true },
+  tacticus: { key: 'tacticus', dome: POWER, wall: 1.1, sideCut: false, slots: SQUARE, sill: SILL },
+  phobos: { key: 'phobos', dome: POWER, wall: 1.1, sideCut: true, slots: SQUARE, sill: SILL },
   gravis: {
     key: 'gravis', wall: 0.7, sideCut: false,
     dome: { a: 4.87, d: 5.18, h: 7.7, p: 2.308, q: 2.11, r: 4.083, s: 2.725, n0: 2.516, n1: -0.116, flat: 0.618 },
     tab: { top: 1.95, bottom: 1.55, drop: 1.5 }, step: { depth: 1, height: 4.45 },
+    slots: { spans: [[-0.97, 0.97], [1.3, 3.24], [3.58, 5.46], [5.88, 7.72], [8.12, 12]], from: 0.2, to: 0.5, depth: 0.2, round: true, end: 0.3, ledge: true },
   },
   terminator: {
     key: 'terminator', wall: 1.1, sideCut: false,
     dome: { a: 5.05, d: 5.68, h: 8.4, p: 2.198, q: 1.98, r: 3.877, s: 2.32, n0: 2.196, n1: -0.565, flat: 1.435 },
     tab: { top: 2, bottom: 1.5, drop: 1.7 }, step: { depth: 1.25, height: 4.75 },
+    // the plain kit part has none; these follow the larger one's
+    slots: { ...CAPSULE, spans: [[-1.15, 1.15], [1.57, 3.83], [4.25, 7.2], [7.57, 12]], from: 0.34, to: 0.76 },
   },
   terminatorLarge: {
     key: 'terminatorLarge', wall: 1.2, sideCut: false,
     dome: { a: 5.71, d: 5.99, h: 8.99, p: 2.185, q: 2.175, r: 2.715, s: 2.583, n0: 2.037, n1: -0.06, flat: 0.157 },
-    tab: { top: 1.85, bottom: 1.45, drop: 1.3 }, step: { depth: 1.2, height: 3.2 },
+    tab: { top: 1.85, bottom: 1.45, drop: 1.3 }, step: { depth: 1.2, height: 3.2 }, slots: CAPSULE,
   },
 }
 

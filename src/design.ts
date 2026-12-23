@@ -32,14 +32,14 @@ export interface SymbolLayer {
   hidden: boolean
 }
 
-export type Profile = 'none' | 'flat' | 'round' | 'bevel' | 'stepped' | 'channel' | 'double' | 'slope' | 'rope' | 'chain'
+export type Profile = 'none' | 'flat' | 'bevel' | 'stepped' | 'channel' | 'double' | 'chain'
 export type EdgeCut = 'straight' | 'crenel' | 'teeth' | 'scallop'
 export type Detail =
   | 'none' | 'rivets' | 'bolts' | 'spikes' | 'squares' | 'diamonds' | 'icon'
   | 'hazard' | 'chevrons' | 'meander' | 'runes' | 'notches'
 
-/** Trims that sit straight on the pad with no band under them, so nothing else can decorate them. */
-export const isCord = (p: Profile) => p === 'rope' || p === 'chain'
+/** Chain sits straight on the pad with no band under it, so nothing else can decorate it. */
+export const isChain = (p: Profile) => p === 'chain'
 
 export interface Trim {
   profile: Profile
@@ -95,11 +95,13 @@ export interface Surface {
 }
 
 export interface Design {
-  version: 1
+  version: 2
   name: string
   pad: PadType
   large: boolean // terminator only: the bigger Leviathan-box size
   side: 'left' | 'right'
+  notches: boolean // the shallow slots in the pad's back edge
+  corners: 'lower' | 'upper' // which trim owns the corners where the two meet
   surface: Surface
   upper: UpperTrim
   lower: LowerTrim
@@ -117,14 +119,15 @@ const plainTrim: Trim = {
 /** Every pad starts blank. The widths are what each kit's own trim uses, ready for when one is added. */
 export function padDefaults(pad: PadType): { upper: UpperTrim; lower: LowerTrim } {
   const trim: Trim = { ...plainTrim, width: pad === 'terminator' ? 1.2 : 1 }
+  const notched = pad === 'gravis' || pad === 'terminator'
   return {
     upper: {
-      ...trim, width: pad === 'gravis' ? 1.7 : trim.width,
+      ...trim, width: notched ? 0.8 : trim.width,
       crest: 0, crestWidth: 0.9, crestFrom: 0.3, crestTo: 1, block: false,
     },
     lower: {
       ...trim, flare: 0, plate: false, plateWidth: 3, plateRise: 0.6, plateHeight: 0.25,
-      tab: pad === 'gravis' || pad === 'terminator',
+      tab: notched,
     },
   }
 }
@@ -153,7 +156,7 @@ export function newSymbol(art: Art, over: Partial<SymbolLayer> = {}): SymbolLaye
 
 export function newDesign(pad: PadType = 'tacticus'): Design {
   return {
-    version: 1, name: 'Untitled pad', pad, large: false, side: 'left',
+    version: 2, name: 'Untitled pad', pad, large: false, side: 'left', notches: true, corners: 'lower',
     surface: { ...DEFAULT_SURFACE }, ...padDefaults(pad), symbols: [],
   }
 }
@@ -171,6 +174,6 @@ export function artKey(a: Art): string {
 export function artsIn(d: Design): Art[] {
   const out = d.symbols.filter((s) => !s.hidden).map((s) => s.art)
   if (d.surface.pattern === 'icon') out.push(d.surface.art)
-  for (const t of [d.upper, d.lower]) if (t.profile !== 'none' && !isCord(t.profile) && t.detail === 'icon') out.push(t.detailArt)
+  for (const t of [d.upper, d.lower]) if (t.profile !== 'none' && !isChain(t.profile) && t.detail === 'icon') out.push(t.detailArt)
   return out
 }

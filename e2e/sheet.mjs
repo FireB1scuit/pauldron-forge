@@ -3,7 +3,7 @@ import { chromium } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 const [out, url = 'http://127.0.0.1:4317/'] = process.argv.slice(2)
 const sets = {
-  trims: ['none', 'flat', 'round', 'bevel', 'stepped', 'channel', 'double', 'slope', 'rope', 'chain'],
+  trims: ['none', 'flat', 'bevel', 'stepped', 'channel', 'double', 'chain'],
   details: ['rivets', 'bolts', 'spikes', 'squares', 'diamonds', 'icon', 'hazard', 'chevrons', 'meander', 'runes', 'notches'],
   patterns: ['studs', 'spikes', 'rivets', 'icon', 'scales', 'feathers', 'chainmail', 'hex', 'quilt', 'plates', 'weave', 'ribs'],
   patterns2: ['bands', 'hazard', 'checker', 'circuit', 'runes', 'cracks', 'hammered', 'halved', 'quartered', 'pale', 'bend', 'chevron'],
@@ -17,7 +17,7 @@ await Promise.all(Object.entries(sets).filter(([k]) => !only || only.includes(k)
   for (const v of list) {
     await p.evaluate(([set, v]) => window.forge.store.getState().change((d) => {
       if (set.startsWith('patterns')) return { ...d, surface: { ...d.surface, pattern: v } }
-      const t = set === 'trims' ? { profile: v, height: ['rope', 'chain'].includes(v) ? 0.45 : 0.3 } : { profile: 'flat', detail: v, detailHeight: 'hazard chevrons meander runes notches'.includes(v) ? 0.15 : 0.28 }
+      const t = set === 'trims' ? { profile: v, height: v === 'chain' ? 0.45 : 0.3 } : { profile: 'flat', detail: v, detailHeight: 'hazard chevrons meander runes notches'.includes(v) ? 0.15 : 0.28 }
       return { ...d, upper: { ...d.upper, ...t }, lower: { ...d.lower, ...t } }
     }), [set, v])
     await p.waitForFunction(() => { const f = window.forge, s = f.built.getState(); return !s.busy && s.quality === 'fine' && s.design === f.store.getState().design }, null, { timeout: 8000 }).catch(async () => { throw new Error(set + ' ' + v + ': ' + await p.evaluate(() => window.forge.built.getState().error)) })

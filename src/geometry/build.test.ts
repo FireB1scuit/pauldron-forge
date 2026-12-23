@@ -1,8 +1,9 @@
 import Module from 'manifold-3d'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { kitTrim, newDesign, newSymbol, type Design, type PadType } from '../design'
+import { reviveDesign } from '../store'
 import { surfaceFor } from './surface'
-import { buildPad, computeHeights, type BuiltPad, type Quality } from './build'
+import { buildPad, computeHeights, slotOutlines, type BuiltPad, type Quality } from './build'
 import { MASK_N, makeField } from './relief'
 
 let M: Awaited<ReturnType<typeof Module>>
@@ -26,12 +27,14 @@ function backSide(b: BuiltPad) {
 }
 
 describe('plain pads match the measured parts', () => {
+  // volumes of the printed parts these were measured from; the upper band on the
+  // Gravis part also covers the 1 mm rim that is left bare here, 0.3 mm thick and 19 mm long
   const want: [string, PadType, boolean, number[], number][] = [
-    ['tacticus', 'tacticus', false, [9.3, 5.4, 8.35], 116.6],
-    ['phobos', 'phobos', false, [8.95, 5.4, 8.35], 104.8],
-    ['gravis', 'gravis', false, [10.34, 5.48, 9.5], 96.4],
-    ['terminator', 'terminator', false, [10.1, 5.68, 10.1], 131.3],
-    ['large terminator', 'terminator', true, [11.34, 5.99, 10.29], 160.3],
+    ['tacticus', 'tacticus', false, [9.3, 5.4, 8.35], 112.7],
+    ['phobos', 'phobos', false, [8.95, 5.4, 8.35], 101.7],
+    ['gravis', 'gravis', false, [10.34, 5.48, 9.5], 97.3 - 5.7],
+    ['terminator', 'terminator', false, [10.1, 5.68, 10.1], 128.8],
+    ['large terminator', 'terminator', true, [11.34, 5.99, 10.29], 157.7],
   ]
   it.each(want)('%s', (_, pad, large, size, volume) => {
     const b = build(kitTrim({ ...newDesign(pad), large }), 'fine')
@@ -45,7 +48,7 @@ describe('blank pads', () => {
     const d = newDesign(pad), surf = surfaceFor(d)
     expect(computeHeights(d, surf, surf.grid(270, 170), () => disc).h.every((v) => v === 0)).toBe(true)
   })
-  it.each(['flat', 'stepped', 'double', 'rope', 'chain'] as const)('two %s trims are never taller than one', (profile) => {
+  it.each(['flat', 'stepped', 'double', 'chain'] as const)('two %s trims are never taller than one', (profile) => {
     const d = newDesign('tacticus'), surf = surfaceFor(d)
     d.upper = { ...d.upper, profile, height: 0.4 }; d.lower = { ...d.lower, profile, height: 0.4 }
     const { h } = computeHeights(d, surf, surf.grid(270, 170), () => disc)
@@ -75,8 +78,30 @@ describe('decoration', () => {
   it('leaves the gluing face and hollow alone', () => {
     const plain = newDesign('terminator'), busy = structuredClone(plain)
     busy.surface = { ...busy.surface, pattern: 'studs', height: 0.6, scratches: 30, dents: 10 }
-    busy.upper = { ...busy.upper, profile: 'round', detail: 'hazard', crest: 1.5 }
+    busy.upper = { ...busy.upper, profile: 'bevel', detail: 'hazard', crest: 1.5 }
     busy.symbols = [newSymbol({ kind: 'mark', name: 'x' })]
     expect(backSide(build(busy))).toEqual(backSide(build(plain)))
   })
+})
+
+const ALL: [string, PadType, boolean][] = [['tacticus', 'tacticus', false], ['phobos', 'phobos', false], ['gravis', 'gravis', false], ['terminator', 'terminator', false], ['large terminator', 'terminator', true]]
+
+describe('notches in the back edge', () => {
+  it.each(ALL)('%s has slots that stay inside the wall', (_, pad, large) => {
+    const d = { ...newDesign(pad), large }, surf = surfaceFor(d), { spec } = surf
+    const slots = slotOutlines(surf, 1)
+    expect(slots.length).toBe({ tacticus: 7, phobos: 5, gravis: 9, terminator: 0 }[pad] || (large ? 6 : slots.length))
+    const cut = build({ ...d, notches: false }).volume - build(d).volume, sill = spec.sill ? 1.0 : 0
+    expect(cut).toBeGreaterThan(slots.length * 0.05); expect(cut).toBeLessThan(slots.length * 0.5 + sill)
+    for (const { outline } of slots) for (const [x, z] of outline) {
+      const w = surf.xAt(0, z)
+      expect(z > 0.2 && z < spec.dome.h - 0.15 && Math.abs(x) < w - 0.1).toBe(true)
+    }
+  })
+})
+
+it('opens designs saved with trim shapes that no longer exist', () => {
+  const old = { ...newDesign('gravis'), version: 1 } as unknown as { upper: object; lower: object }
+  const d = reviveDesign({ ...old, upper: { ...old.upper, profile: 'rope', width: 1.7 }, lower: { ...old.lower, profile: 'round' } })
+  expect([d.version, d.upper.profile, d.upper.width, d.lower.profile, d.notches]).toEqual([2, 'double', 0.7, 'bevel', true])
 })

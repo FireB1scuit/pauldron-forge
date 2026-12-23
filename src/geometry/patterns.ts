@@ -178,12 +178,10 @@ export function profileAt(p: Profile, q: number, w: number, e: number): number {
   const m = Math.min(q, 1 - q)
   switch (p) {
     case 'none': return 0
-    case 'round': return 0.3 + 0.7 * Math.sqrt(Math.max(0, 1 - (2 * q - 1) ** 2))
     case 'bevel': return Math.min(1, 0.35 + (m / 0.26) * 0.65)
     case 'stepped': return 0.5 + 0.5 * cov((0.6 - q) * w, e)
     case 'channel': return 1 - 0.6 * cov((0.27 - Math.abs(q - 0.5)) * w, e)
     case 'double': { const b = Math.max(0, 1 - ((m - 0.19) / 0.19) ** 2); return 0.35 + 0.65 * Math.sqrt(b) }
-    case 'slope': return 1 - 0.75 * q
     default: return 1
   }
 }
@@ -201,22 +199,18 @@ export function edgeAt(k: EdgeCut, s: number, size: number): number {
 
 export const STAMP_DETAILS = new Set<Detail>(['rivets', 'bolts', 'spikes', 'squares', 'diamonds', 'icon'])
 
-/** Rope and chain, made to fill a trim w wide. y = distance from its centre line. */
-export function cordAt(kind: Profile, s: number, y: number, w: number, period: number): number {
-  if (kind === 'rope') {
-    const r = w / 2
-    if (Math.abs(y) >= r) return 0
-    return Math.sqrt(1 - (y / r) ** 2) * (0.5 + 0.5 * Math.sqrt(Math.max(0, 1 - tri((s + y * 0.9) / period) ** 2)))
-  }
+/** A chain filling a trim w wide. y = distance from its centre line; a face-on link sits at s = 0. */
+export function chainAt(s: number, y: number, w: number, period: number, joined = true): number {
   const L = period, r = w * 0.48, bar = r * 0.36
   const f = mod(s + L / 2, L) - L / 2 // face-on link in the middle, edge-on links between
   const ax = Math.max(0, Math.abs(f) - (L * 0.36 - r))
   const ring = Math.abs(Math.hypot(ax, y) - (r - bar))
   const face = ring < bar ? Math.sqrt(1 - (ring / bar) ** 2) * 0.72 : 0
+  if (!joined) return face // the open end of a chain
   const eo = Math.hypot(Math.max(0, L / 2 - Math.abs(f) - L * 0.12), y)
   return Math.max(face, eo < bar * 1.05 ? Math.sqrt(1 - (eo / (bar * 1.05)) ** 2) : 0)
 }
-export const cordPeriod = (kind: Profile, w: number) => (kind === 'rope' ? w * 0.8 : w * 2.2)
+export const chainPeriod = (w: number) => w * 2.2
 
 /** Running decoration. y = distance from the trim's centre line, w = trim width, z = detail size. */
 export function detailAt(kind: Detail, s: number, y: number, w: number, z: number, e: number): number {
@@ -242,3 +236,47 @@ export function detailAt(kind: Detail, s: number, y: number, w: number, z: numbe
 /** Length of one repeat, so running decoration can be fitted a whole number of times. */
 export const detailPeriod = (k: Detail, z: number) =>
   ({ hazard: z * 1.6, chevrons: z * 1.3, notches: z, meander: z * 1.7, runes: z * 0.95 } as Record<string, number>)[k] ?? z
+
+// ------------------------------------------------- fitting whole pieces to a run
+
+/** A stretch of trim that decoration may use, as distances along it. */
+export type Run = [number, number]
+
+/** How one piece sits in its repeat: it fills `half` of the period either side of its middle, plus any slant. */
+interface Piece { lead: number; tail: number; half: number; slant: (y: number) => number }
+const CELL: Piece = { lead: 0, tail: 0, half: 0.5, slant: () => 0 }
+export function pieceOf(kind: Detail | 'chain' | 'edge', w: number): Piece {
+  switch (kind) {
+    case 'hazard': return { lead: w * 0.42, tail: w * 0.42, half: 0.25, slant: (y) => y }
+    case 'chevrons': return { lead: w * 0.462, tail: 0, half: 0.21, slant: (y) => Math.abs(y) * 1.1 }
+    case 'chain': return { ...CELL, half: 0.36 }
+    default: return CELL
+  }
+}
+
+export interface Fit { from: number; to: number; first: number; period: number; last: number; piece: Piece }
+/** Spread whole pieces over each run by stretching the spacing a little. A run too short for one piece stays plain. */
+export function fitRuns(runs: Run[], want: number, piece: Piece): Fit[] {
+  const out: Fit[] = []
+  for (const [from, to] of runs) {
+    const room = to - from - piece.lead - piece.tail
+    const last = Math.max(0, Math.round(room / want - 2 * piece.half))
+    const period = Math.min(want * 1.35, room / (last + 2 * piece.half))
+    if (period < want * 0.62) continue
+    const used = period * (last + 2 * piece.half)
+    out.push({ from, to, first: from + piece.lead + (room - used) / 2 + piece.half * period, period, last, piece })
+  }
+  return out
+}
+/** Distance from the first piece's middle, or null where no whole piece fits. */
+export function pieceAt(fits: Fit[], s: number, y: number): { fit: Fit; q: number } | null {
+  for (const fit of fits) {
+    if (s < fit.from - 0.05 || s > fit.to + 0.05) continue
+    const q = s - fit.first, k = q + fit.piece.slant(y), spare = fit.period * (0.5 - fit.piece.half) * 0.5
+    return k < -fit.piece.half * fit.period - spare || k > (fit.last + fit.piece.half) * fit.period + spare ? null : { fit, q }
+  }
+  return null
+}
+
+/** How far a separate piece of radius 1 reaches across the trim. */
+export const reachOf = (k: Detail) => ({ spikes: 0.95, diamonds: 1.15, squares: 0.86 } as Record<string, number>)[k] ?? 1

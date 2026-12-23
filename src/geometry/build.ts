@@ -2,13 +2,14 @@
 // nothing can float or drift; the hollow, gluing face and cut-outs are then
 // taken from the plain measured shape, so the fit never changes.
 import type { ManifoldToplevel, Manifold } from 'manifold-3d'
-import { artKey, isCord, type Art, type Design, type SymbolLayer, type Trim } from '../design'
+import { artKey, isChain, type Art, type Design, type SymbolLayer, type Trim } from '../design'
 import {
   CUT_CURVE, HINGE, clamp, localCoords, surfaceFor,
   type Frame, type Grid, type PadSurface, type V3,
 } from './surface'
 import {
-  LAYOUTS, STAMPED, STAMP_DETAILS, cordAt, cordPeriod, cov, detailAt, detailPeriod, edgeAt, hash, lattice, patternAt, profileAt, stamp,
+  LAYOUTS, STAMPED, STAMP_DETAILS, chainAt, chainPeriod, cov, detailAt, detailPeriod, edgeAt, fitRuns, hash, lattice, patternAt, pieceAt, pieceOf, profileAt, reachOf, stamp,
+  type Run,
 } from './patterns'
 import { ART_PX, MASK_N, reliefAt, sample, type ArtField } from './relief'
 
@@ -77,43 +78,75 @@ function cutDistance(y: number, z: number): number {
   return sign * Math.sqrt(best)
 }
 
-/** Everything about where the two trims run on this pad. */
+/**
+ * Everything about where the two trims run on this pad. On pads with a clearance
+ * step, the upper trim is one even strip starting level with the step all the
+ * way round, so the step never bites into it; the rim behind it stays bare.
+ */
 class TrimMap {
   wu: number; wl: number; hasU: boolean; hasL: boolean
+  /** Where the strip starts, measured out from the gluing face. */
+  off: number
   upper: Path; lower: Path
+  // stretches that decoration and shaped edges may use
+  runsU: Run[]; runsL: Run[]; edgeU: Run[]; edgeL: Run[]
+  cut: Run
+  /** The upper trim runs right down through the corners, and the lower one stops at it. */
+  upperOwns: boolean
   private stepSide: number
   constructor(readonly d: Design, readonly surf: PadSurface) {
-    this.hasU = d.upper.profile !== 'none'
-    this.hasL = d.lower.profile !== 'none'
-    this.wu = this.hasU ? d.upper.width : 0
-    this.wl = this.hasL ? d.lower.width : 0
+    const { upper: U, lower: L } = d
+    this.hasU = U.profile !== 'none'
+    this.hasL = L.profile !== 'none'
+    this.wu = this.hasU ? U.width : 0
+    this.wl = this.hasL ? L.width : 0
+    this.off = surf.spec.step?.depth ?? 0
+    this.upperOwns = this.hasU && d.corners === 'upper'
     this.stepSide = d.side === 'left' ? 1 : -1
     this.upper = this.upperPath()
     this.lower = this.lowerPath()
+
+    const tu = this.upper.total, tl = this.lower.total
+    const without = ([a, b]: Run, from: number, to: number): Run[] => to <= a || from >= b ? [[a, b]] : ([[a, from], [to, b]] as Run[]).filter((r) => r[1] > r[0])
+    this.cut = U.crest > 0 ? [U.crestFrom * tu, U.crestTo * tu] : [0, 0]
+    this.runsU = U.crest > 0 ? without([0, tu], this.cut[0] - 0.12, this.cut[1] + 0.12) : [[0, tu]]
+    const plate = L.plate ? L.plateWidth / 2 + 0.15 : -1
+    this.runsL = L.plate ? without([0, tl], tl / 2 - plate, tl / 2 + plate) : [[0, tl]]
+    // shaped inner edges stop where the other trim's own edge begins
+    const du = (this.hasU && !this.upperOwns ? this.wu : 0) + (this.hasU && this.shaped(U) ? U.edgeDepth : 0)
+    const dl = (this.upperOwns ? this.wl : 0) + (this.hasL && this.shaped(L) ? L.edgeDepth : 0)
+    this.edgeU = U.block ? without([dl, tu - dl], tu / 2 - 1.6, tu / 2 + 1.6) : [[dl, tu - dl]]
+    this.edgeL = L.plate ? without([du, tl - du], tl / 2 - plate, tl / 2 + plate) : [[du, tl - du]]
   }
-  /** Where the pad's body-side edge really is at this spot (the clearance step moves it). */
+  shaped(t: Trim) { return !isChain(t.profile) && t.edge !== 'straight' }
+  /** How far the clearance step has moved the pad's body-side edge at this spot. */
   inset(x: number, z: number) {
     const st = this.surf.spec.step
     return st && z < st.height && x * this.stepSide > 0 ? st.depth : 0
   }
-  /** Trim width, measured from the gluing face. Keeps a usable band beside the step. */
-  upperLimit(x: number, z: number) {
-    const i = this.inset(x, z)
-    return i ? Math.max(this.wu, i + Math.min(0.7, this.wu)) : this.wu
-  }
-  /** Distance in from the body-side edge, following the Phobos cut-out. */
+  /** Distance in from the upper trim's outer edge, following the Phobos cut-out. */
   upperDist(y: number, z: number) {
-    return this.surf.spec.sideCut && z < 5.5 ? Math.min(y, cutDistance(y, z)) : y
+    return this.surf.spec.sideCut && z < 5.5 ? Math.min(y, cutDistance(y, z)) : y - this.off
+  }
+  /** Distance to the nearest real edge of the pad: gluing face, bottom, cut-out or step. */
+  room(x: number, y: number, z: number) {
+    let r = Math.min(z, this.surf.spec.sideCut ? this.upperDist(y, z) : y)
+    const st = this.surf.spec.step
+    if (st && x * this.stepSide > 0) {
+      const a = y - st.depth, b = z - st.height
+      r = Math.min(r, a > 0 && b > 0 ? Math.hypot(a, b) : Math.max(a, b))
+    }
+    return r
   }
   private upperPath(): Path {
     // front-to-back over the top, along the middle of the band (screen left to right on the outside view)
     const right: V3[] = []
     const { surf } = this
-    const c = Math.max(0.05, this.wu / 2), top = surf.topAt(c), zMin = this.wl
+    const half = Math.max(0.05, this.wu / 2), c = this.off + half, top = surf.topAt(c), zMin = this.upperOwns ? 0 : this.wl
     const push = (y: number, z: number) => { const x = surf.xAt(y, z); if (x >= 0) right.push([x, y, z]) }
     for (let i = 0; i <= 240; i++) {
       const z = top * Math.sin((1 - i / 240) * (Math.PI / 2)) * 0.99999
-      if (z < zMin) break
+      if (z < zMin) { push(c, zMin); break }
       if (surf.spec.sideCut && cutDistance(c, z) < c) break
       push(c, z)
     }
@@ -124,28 +157,21 @@ class TrimMap {
         const y = b[0] - ((b[1] - a[1]) / l) * c, z = b[1] + ((b[0] - a[0]) / l) * c
         if (y > c && z > zMin) push(y, z)
       }
-    } else if (surf.spec.step) {
-      for (const p of right) { // run down the middle of what's left beside the step
-        if (p[2] >= surf.spec.step.height) continue
-        const y = (surf.spec.step.depth + this.upperLimit(this.stepSide, p[2])) / 2
-        p[1] = y; p[0] = surf.xAt(y, p[2])
-      }
     }
-    const plainSide = right.map((p): V3 => surf.spec.step && p[2] < surf.spec.step.height ? [surf.xAt(c, p[2]), c, p[2]] : p)
-    const front = this.stepSide > 0 ? right : plainSide, back = this.stepSide > 0 ? plainSide : right
     // +X is on the left as seen from outside
-    return makePath([...front.slice().reverse(), ...back.slice(1).map((p): V3 => [-p[0], p[1], p[2]])])
+    return makePath([...right.slice().reverse(), ...right.slice(1).map((p): V3 => [-p[0], p[1], p[2]])])
   }
   private lowerPath(): Path {
     const { surf } = this, z = Math.max(0.02, this.wl / 2), pts: V3[] = []
-    const y0 = surf.spec.sideCut ? 1.9 : 0
-    const N = 200, yMax = surf.xAt(0, z)
+    const y0 = (surf.spec.sideCut ? 1.9 : this.off) + (this.upperOwns ? this.wu : 0)
+    const N = 400, xMax = surf.xAt(0, z)
     for (let i = 0; i <= N; i++) {
       const b = (i / N) * Math.PI
-      const f = surf.frameAt([Math.cos(b) * yMax, Math.sin(b) * surf.spec.dome.d, z])
+      const f = surf.frameAt([Math.cos(b) * xMax, Math.sin(b) * surf.spec.dome.d, z])
       if (f.p[1] >= y0) pts.push([f.p[0], f.p[1], z])
     }
-    return makePath(pts)
+    const x = surf.xAt(y0, z) // finish exactly on the edge
+    return makePath([[x, y0, z], ...pts, [-x, y0, z]])
   }
 }
 
@@ -229,61 +255,62 @@ export function computeHeights(d: Design, surf: PadSurface, g: Grid, fields: Fie
   }
 
   // --- trims
-  const per = (t: Trim, path: Path) => path.total / Math.max(1, Math.round(path.total / detailPeriod(t.detail, t.detailSize)))
-  const zU = (U.detailSize * per(U, map.upper)) / detailPeriod(U.detail, U.detailSize)
-  const zL = (L.detailSize * per(L, map.lower)) / detailPeriod(L.detail, L.detailSize)
-  const eU = map.upper.total / Math.max(1, Math.round(map.upper.total / U.edgeSize))
-  const eL = map.lower.total / Math.max(1, Math.round(map.lower.total / L.edgeSize))
-  const cordU = isCord(U.profile), cordL = isCord(L.profile)
-  const fit = (path: Path, p: number) => path.total / Math.max(1, Math.round(path.total / p))
-  const cpU = fit(map.upper, cordPeriod(U.profile, map.wu)), cpL = fit(map.lower, cordPeriod(L.profile, map.wl))
-  const shapedU = !cordU && U.edge !== 'straight', shapedL = !cordL && L.edge !== 'straight'
-  const runU = map.hasU && !cordU && U.detail !== 'none' && !STAMP_DETAILS.has(U.detail)
-  const runL = map.hasL && !cordL && L.detail !== 'none' && !STAMP_DETAILS.has(L.detail)
+  const chainU = isChain(U.profile), chainL = isChain(L.profile)
+  const runs = (t: Trim) => t.profile !== 'none' && !isChain(t.profile) && t.detail !== 'none' && !STAMP_DETAILS.has(t.detail)
+  const runU = runs(U), runL = runs(L), shapedU = map.shaped(U), shapedL = map.shaped(L)
+  // everything that repeats is spread so that only whole pieces are used, and none crosses the end of its stretch
+  const inside = (r: Run[]) => r.map(([a, b]): Run => [a + 0.06, b - 0.06])
+  const detU = fitRuns(inside(map.runsU), detailPeriod(U.detail, U.detailSize), pieceOf(U.detail, map.wu))
+  const detL = fitRuns(inside(map.runsL), detailPeriod(L.detail, L.detailSize), pieceOf(L.detail, map.wl))
+  const edgU = fitRuns(map.edgeU, U.edgeSize, pieceOf('edge', 0)), edgL = fitRuns(map.edgeL, L.edgeSize, pieceOf('edge', 0))
+  const linkU = fitRuns(inside(map.runsU), chainPeriod(map.wu || 1), pieceOf('chain', 0)), linkL = fitRuns(inside(map.runsL), chainPeriod(map.wl || 1), pieceOf('chain', 0))
+  const detail = (t: Trim, fits: typeof detU, s: number, y: number, w: number) => {
+    const p = pieceAt(fits, s, y)
+    if (!p) return 0
+    // most decorations are drawn with a repeat starting at 0, notches with one centred there
+    const q = p.q + (t.detail === 'notches' ? 0 : p.fit.period / 2)
+    return detailAt(t.detail, q, y, w, (t.detailSize * p.fit.period) / detailPeriod(t.detail, t.detailSize), e)
+  }
+  const edgeCut = (t: Trim, fits: typeof detU, s: number) => { const p = pieceAt(fits, s, 0); return p ? t.edgeDepth * edgeAt(t.edge, p.q, p.fit.period) : 0 }
+  const chain = (fits: typeof detU, s: number, y: number, w: number) => { const p = pieceAt(fits, s, 0); return p ? chainAt(p.q, y, w, p.fit.period, p.q > 0 && p.q < p.fit.last * p.fit.period) : 0 }
   const reachU = (map.hasU ? U.edgeDepth : 0) + 0.8
-  const cut = { a: 0, b: map.upper.total }
-  if (U.crest > 0) { cut.a = U.crestFrom * map.upper.total; cut.b = U.crestTo * map.upper.total }
+  const [cutA, cutB] = map.cut
 
   for (let i = 0; i < N; i++) {
     const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2]
     if (y < -0.4 || z < -2.4) continue
     const du = map.upperDist(y, z)
-    let hu = 0, cu = 0, hl = 0, cl = 0, du_ = 0, det = 0
-    let lim = map.upperLimit(x, z), limL = map.wl
-    const nearU = du < lim + reachU, needS = nearU && (runU || cordU || shapedU || U.crest > 0)
+    let hu = 0, cu = 0, hl = 0, cl = 0, detu = 0, detl = 0
+    let lim = map.wu, limL = map.wl
+    const start = map.off ? cov(y - map.off + e / 2, e) : 1 // both trims begin at the strip's outer edge
+    const nearU = start > 0 && du < lim + reachU, needS = nearU && (runU || chainU || shapedU || U.crest > 0)
     const su = needS ? project(map.upper, x, y, z) : 0
     if (map.hasU && nearU) {
-      if (shapedU) lim += U.edgeDepth * edgeAt(U.edge, su - map.upper.total / 2, eU)
-      if (U.block && !cordU) {
+      if (shapedU) lim += edgeCut(U, edgU, su)
+      if (U.block && !chainU) {
         const bx = 1.5 - (clamp(du - map.wu, 0, 1) * 0.2)
         if (z > dome.h * 0.6) lim = Math.max(lim, map.wu + Math.min(1, cov(bx - Math.abs(x), e)))
       }
-      cu = cov(lim - du, e)
-      const from = map.inset(x, z), base = map.upperLimit(x, z)
-      hu = U.height * (cordU
-        ? cordAt(U.profile, su - map.upper.total / 2, du - (from + base) / 2, base - from, cpU)
-        : profileAt(U.profile, (du - from) / (Math.max(lim, base) - from), base - from, e))
+      cu = cov(lim - du, e) * start
+      hu = U.height * (chainU ? chain(linkU, su, du - map.wu / 2, map.wu) : profileAt(U.profile, du / lim, map.wu, e))
       if (runU && cu > 0) {
-        const mid = (from + base) / 2
-        const v = detailAt(U.detail, su - map.upper.total / 2, du - mid, base - from, zU, e) * cu
-        du_ = U.detailHeight * v; det = v
+        detu = detail(U, detU, su, du - map.wu / 2, map.wu)
+        hu += U.detailHeight * detu
       }
     }
-    if (map.hasL && z < limL + L.edgeDepth + 0.6) {
-      const sl = runL || cordL || shapedL ? project(map.lower, x, y, Math.max(z, 0)) - map.lower.total / 2 : 0
-      if (shapedL) limL += L.edgeDepth * edgeAt(L.edge, sl, eL)
+    if (map.hasL && start > 0 && z < limL + L.edgeDepth + 0.6) {
+      const sl = runL || chainL || shapedL ? project(map.lower, x, y, Math.max(z, 0)) : 0
+      if (shapedL) limL += edgeCut(L, edgL, sl)
       if (L.plate) {
         const inX = L.plateWidth / 2 - Math.abs(g.s[i]) - Math.max(0, z - map.wl) * 0.35
         limL = Math.max(limL, map.wl + L.plateRise * cov(inX, e))
       }
-      cl = cov(limL - z, e)
-      const q = z / Math.max(limL, map.wl)
-      hl = L.height * (cordL ? cordAt(L.profile, sl, z - map.wl / 2, map.wl, cpL) : profileAt(L.profile, q, map.wl, e))
+      cl = cov(limL - z, e) * start
+      hl = L.height * (chainL ? chain(linkL, sl, z - map.wl / 2, map.wl) : profileAt(L.profile, z / limL, map.wl, e))
       if (L.flare > 0) hl += L.flare * Math.pow(clamp(1 - z / map.wl, 0, 1), 1.6)
       if (runL && cl > 0 && z > 0) {
-        const clear = L.plate ? 1 - cov(L.plateWidth / 2 + 0.15 - Math.abs(g.s[i]), e) : 1
-        const v = detailAt(L.detail, sl, z - map.wl / 2, map.wl, zL, e) * cl * clear
-        hl += L.detailHeight * v; det = Math.max(det, v)
+        detl = detail(L, detL, sl, z - map.wl / 2, map.wl)
+        hl += L.detailHeight * detl
       }
     }
     if (L.plate) {
@@ -291,19 +318,19 @@ export function computeHeights(d: Design, surf: PadSurface, g: Grid, fields: Fie
       const c = cov(b, e)
       if (c > 0) { hl = Math.max(hl, L.plateHeight + (map.hasL ? L.height : 0)) * c + hl * (1 - c); cl = Math.max(cl, c) }
     }
-    // where two bands meet they merge into one corner; rope and chain stop at the lower trim instead
-    let v = cordU || cordL || L.detailHeight < 0 ? (hu * cu) * (1 - cl) + hl * cl : Math.max(hu * cu, hl * cl)
-    v += du_ * (1 - cl)
+    // one trim owns the whole corner and the other stops at it, so they never overlap
+    const mu = map.upperOwns ? cu : cu * (1 - cl), ml = map.upperOwns ? cl * (1 - cu) : cl
+    let v = hu * mu + hl * ml
+    const det = detu * mu + detl * ml
     let tw = Math.max(cu, cl)
-    if (U.crest > 0 && du < U.crestWidth + 0.3) {
-      const from = map.inset(x, z)
+    if (U.crest > 0 && start > 0 && du < U.crestWidth + 0.3) {
       const end = (room: number, open: boolean) => { const q = 1 - clamp(room / Math.min(1.4, U.crest), 0, 1); return open ? 1 : Math.sqrt(1 - q * q) }
-      const c = cov(U.crestWidth + from - du, Math.max(e, U.crest * 0.16)) * end(su - cut.a, U.crestFrom <= 0) * end(cut.b - su, U.crestTo >= 1)
+      const c = start * cov(U.crestWidth - du, Math.max(e, U.crest * 0.16)) * end(su - cutA, U.crestFrom <= 0) * end(cutB - su, U.crestTo >= 1)
       v += U.crest * c; tw = Math.max(tw, c)
     }
     h[i] = v
     w[i * 3] = tw; w[i * 3 + 2] = det
-    panel[i] = Math.min(map.hasL || L.plate ? z - limL : 1e3, map.hasU ? du - lim : du + 0.2)
+    panel[i] = Math.min(map.hasL || L.plate ? z - limL : 1e3, map.hasU ? du - lim : map.room(x, y, Math.max(z, 1)) + 0.2)
   }
 
   // --- surface pattern, on the panel only
@@ -362,8 +389,8 @@ export function computeHeights(d: Design, surf: PadSurface, g: Grid, fields: Fie
         const s = ls * cos + lt * sin, t = lift + (-ls * sin + lt * cos)
         const p = unrollInverse(g, s, t)
         if (p < 0) continue
-        if (panel[p] < S.margin + r * 0.9) continue
         const at: V3 = [pos[p * 3], pos[p * 3 + 1], pos[p * 3 + 2]]
+        if (panel[p] < S.margin + r * 0.9 || map.room(...at) < r * 1.05) continue
         let free = true
         for (const q of placed) {
           if (q.layer.height === 0 && q.layer.plate === 'none') continue
@@ -379,24 +406,41 @@ export function computeHeights(d: Design, surf: PadSurface, g: Grid, fields: Fie
   }
 
   // --- rivets and other separate pieces along the trims
-  const stud = (t: Trim, path: Path, upper: boolean, skip?: (p: V3) => boolean) => {
-    if (t.profile === 'none' || isCord(t.profile) || !STAMP_DETAILS.has(t.detail) || t.detailHeight === 0) return
+  const stud = (t: Trim, path: Path, runs: Run[], upper: boolean) => {
+    if (t.profile === 'none' || isChain(t.profile) || !STAMP_DETAILS.has(t.detail) || t.detailHeight === 0) return
     const art = t.detail === 'icon' ? fields(t.detailArt) : undefined
     if (t.detail === 'icon' && !art) return
-    const r = Math.min(t.detailSize, t.width * 1.1) / 2
-    const inset = Math.max(r * 1.3, t.width * 0.5)
-    const room = path.total - 2 * inset
-    let n = Math.max(1, Math.round(room / Math.max(t.detailGap, r * 2.05)))
-    if (n % 2) n++ // an even count of gaps keeps one piece in the exact centre
-    for (let k = 0; k <= n; k++) {
-      const s = inset + (room * k) / n, at = along(path, s)
-      if (skip?.(at)) continue
-      if (upper && U.crest > 0 && s > cut.a - r * 1.5 && s < cut.b + r * 1.5) continue // the crest takes this stretch
-      stampAt(at, t.detail, r, t.detailHeight, art, upper ? [0, 1, 0] : [0, 0, 1])
+    // never wider than the trim, and always clear of the ends of its stretch
+    const r = Math.min(t.detailSize / 2, (t.width * 0.48) / reachOf(t.detail))
+    const other = upper ? L : U, owns = upper === map.upperOwns
+    const cornered = !owns && other.profile !== 'none' && !isChain(other.profile) && STAMP_DETAILS.has(other.detail) && other.detailHeight !== 0
+    for (const [a, b] of runs) {
+      if (b - a < r * 2.1) continue
+      if (cornered) { // carry on from the other trim's corner pieces at an even spacing
+        const from = a === 0 ? -other.width / 2 : a + r * 1.4, to = b === path.total ? b + other.width / 2 : b - r * 1.4
+        let n = Math.round((to - from) / Math.max(t.detailGap, r * 2.2))
+        if (n % 2 && Math.abs(a + b - path.total) < 0.01) n++
+        const gap = (to - from) / n
+        if (n > 0 && gap >= r * 2.1 && (a > 0 && b < path.total || gap - other.width / 2 >= r * 1.4)) {
+          for (let k = 0; k <= n; k++) {
+            const s = from + gap * k
+            if (s > a && s < b) stampAt(along(path, s), t.detail, r, t.detailHeight, art, upper ? [0, 1, 0] : [0, 0, 1])
+          }
+          continue
+        }
+      }
+      // corner pieces line up with the other trim's row
+      const end = Math.max(r * 1.4, (owns && other.profile !== 'none' ? other.width : t.width) / 2)
+      const inset = Math.min(end, (b - a) / 2), room = b - a - 2 * inset
+      let n = Math.round(room / Math.max(t.detailGap, r * 2.2))
+      if (n < 1 && room > r * 2.2) n = 1
+      if (n % 2 && Math.abs(a + b - path.total) < 0.01 && n * r * 2.2 + r * 2.2 < room) n++ // an even count of gaps keeps one piece in the exact centre
+      for (let k = 0; k <= n; k++)
+        stampAt(along(path, n ? a + inset + (room * k) / n : (a + b) / 2), t.detail, r, t.detailHeight, art, upper ? [0, 1, 0] : [0, 0, 1])
     }
   }
-  stud(U, map.upper, true)
-  stud(L, map.lower, false, L.plate ? (p) => Math.abs(surf.unroll(p[0], p[2])[0]) < L.plateWidth / 2 + L.detailSize * 0.6 : undefined)
+  stud(U, map.upper, map.runsU, true)
+  stud(L, map.lower, map.runsL, false)
 
   // --- symbols
   for (const p of placed) {
@@ -428,9 +472,12 @@ export function computeHeights(d: Design, surf: PadSurface, g: Grid, fields: Fie
 
   soften(h, 1, g)
   soften(w, 3, g)
-  const lo = -(spec.wall - MIN_WALL)
+  const deepest = -(spec.wall - MIN_WALL), slots = spec.slots
   let clipped = false
   for (let i = 0; i < N; i++) {
+    // carve less right by the back edge, where the slots are
+    const back = d.notches ? clamp((pos[i * 3 + 1] - map.inset(pos[i * 3], pos[i * 3 + 2]) - slots.depth) / 0.4, 0, 1) : 1
+    const lo = deepest * back - Math.min(-deepest, slots.from - 0.1) * (1 - back)
     if (h[i] < lo) { h[i] = lo; clipped = true }
     else if (h[i] > 4) h[i] = 4
   }
@@ -608,11 +655,60 @@ function skinNormals(v: Float32Array, g: Grid) {
   }
 }
 
+/** Outlines (x, z) of the slots in the pad's back edge, and the depth of the face each one is cut into. */
+export function slotOutlines(surf: PadSurface, stepSide: number): { y: number; outline: [number, number][] }[] {
+  const { slots, step, sideCut, dome } = surf.spec
+  // the rim's outside, from the top down one side, then measured along it
+  const M = 400, rim: [number, number][] = [], len = [0]
+  for (let i = 0; i <= M; i++) {
+    const z = dome.h * Math.cos((i / M) * (Math.PI / 2)) * 0.9999999
+    rim.push([i ? surf.xAt(0, z) : 0, z])
+    if (i) len.push(len[i - 1] + Math.hypot(rim[i][0] - rim[i - 1][0], rim[i][1] - rim[i - 1][1]))
+  }
+  const lengthAt = (z: number) => { const i = rim.findIndex((p) => p[1] <= z); return i < 0 ? len[M] : len[i] }
+  const inward = (a: number, off: number): [number, number] => {
+    const k = Math.abs(a), sg = a < 0 ? -1 : 1
+    let i = len.findIndex((l) => l >= k); i = i < 1 ? 1 : i
+    const [p, q] = [rim[i - 1], rim[i]], g = (k - len[i - 1]) / (len[i] - len[i - 1]), l = len[i] - len[i - 1]
+    const dx = (q[0] - p[0]) / l, dz = (q[1] - p[1]) / l
+    return [sg * (p[0] + g * (q[0] - p[0]) + dz * off), p[1] + g * (q[1] - p[1]) - dx * off]
+  }
+  const out: { y: number; outline: [number, number][] }[] = []
+  const add = (a: number, b: number, y: number) => {
+    if (b - a < 0.9) return
+    const mid = (slots.from + slots.to) / 2, r = (slots.to - slots.from) / 2, pts: [number, number][] = []
+    const n = 24, a1 = slots.round ? a + r : a, b1 = slots.round ? b - r : b
+    const cap = (at: number, dir: number, from: number) => { // half circle, from one side of the slot to the other
+      const o = inward(at, mid), t = inward(at + dir * 0.01, mid), l = Math.hypot(t[0] - o[0], t[1] - o[1])
+      const tx = (t[0] - o[0]) / l, tz = (t[1] - o[1]) / l, e = inward(at, from), ex = (e[0] - o[0]) / r, ez = (e[1] - o[1]) / r
+      for (let k = 1; k < 12; k++) { const w = (k / 12) * Math.PI; pts.push([o[0] + r * (ex * Math.cos(w) + tx * Math.sin(w)), o[1] + r * (ez * Math.cos(w) + tz * Math.sin(w))]) }
+    }
+    for (let i = 0; i <= n; i++) pts.push(inward(a1 + ((b1 - a1) * i) / n, slots.from))
+    if (slots.round) cap(b1, 1, slots.from)
+    for (let i = n; i >= 0; i--) pts.push(inward(a1 + ((b1 - a1) * i) / n, slots.to))
+    if (slots.round) cap(a1, -1, slots.to)
+    let area = 0
+    for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[(i + 1) % pts.length]; area += p[0] * q[1] - q[0] * p[1] }
+    out.push({ y, outline: area < 0 ? pts.reverse() : pts })
+  }
+  for (const side of [1, -1]) {
+    const notched = step && side === stepSide
+    const end = lengthAt((notched ? step.height : sideCut ? CUT_CURVE[0][1] : 0) + slots.end)
+    slots.spans.forEach(([a, b], k) => {
+      if (!k) { if (side > 0) add(a, b, 0); return }
+      const cut = (lo: number, hi: number, y: number) => side > 0 ? add(Math.max(a, lo), Math.min(b, hi), y) : add(-Math.min(b, hi), -Math.max(a, lo), y)
+      cut(0, end, 0)
+      if (notched && slots.ledge) cut(lengthAt(step.height - slots.end), lengthAt(slots.end), step.depth)
+    })
+  }
+  return out
+}
+
 const masks = new Map<string, Manifold>()
 /** The pad's fixed parts: gluing face, bottom edge, hollow, tab and cut-outs. */
 function maskFor(M: ManifoldToplevel, d: Design, surf: PadSurface): Manifold {
   const { spec } = surf, tab = d.lower.tab && !!spec.tab
-  const key = `${spec.key}|${d.side}|${tab}`
+  const key = `${spec.key}|${d.side}|${tab}|${d.notches}`
   const old = masks.get(key)
   if (old) return old
   const box = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number) =>
@@ -636,6 +732,13 @@ function maskFor(M: ManifoldToplevel, d: Design, surf: PadSurface): Manifold {
   if (spec.sideCut) {
     const pts: [number, number][] = [[-1, -1], [1.9, -1], ...CUT_CURVE.slice().reverse(), [-1, 3.2]] // anticlockwise
     m = m.subtract(prismX(pts))
+  }
+  if (d.notches) {
+    const { slots, sill } = spec, s = d.side === 'left' ? 1 : -1
+    const at = (y: number, height: number, outline: [number, number][]) => // an (x, z) outline cut `height` deep from y
+      new M.CrossSection([outline]).extrude(height + 1).transform([1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, y - 1, 0, 1])
+    for (const { y, outline } of slotOutlines(surf, s)) m = m.subtract(at(y, slots.depth, outline))
+    if (sill) m = m.subtract(box(-sill.half, sill.half, 2, sill.out, -1, sill.height))
   }
   m = m.calculateNormals(38)
   masks.set(key, m)
