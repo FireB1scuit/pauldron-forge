@@ -3,7 +3,7 @@ import {
   DEFAULT_SURFACE, joins, newDesign, newSymbol, padDefaults, type Art, type Design, type LowerTrim, type PadType,
   type Surface, type SymbolLayer, type UpperTrim,
 } from './design'
-import { specFor } from './geometry/surface'
+import { middleOf, specFor } from './geometry/surface'
 
 export type Tab = 'pad' | 'surface' | 'upper' | 'lower' | 'symbols' | 'finish'
 export type Zone = 'panel' | 'trim' | 'symbol' | 'detail'
@@ -92,12 +92,13 @@ export const edit = {
     }
   }),
   addSymbol: (art: Art, over: Partial<SymbolLayer> = {}) => {
-    const s = newSymbol(art, over)
+    const s = newSymbol(art, { y: middleOf(useForge.getState().design), ...over })
     change((d) => ({ ...d, symbols: [...d.symbols, s] }))
     useForge.getState().select(s.id)
   },
   symbol: (id: string, p: Partial<SymbolLayer>) =>
     change((d) => ({ ...d, symbols: d.symbols.map((s) => (s.id === id ? { ...s, ...p } : s)) })),
+  centreSymbol: (id: string) => edit.symbol(id, { x: 0, y: middleOf(useForge.getState().design) }),
   removeSymbol: (id: string) => {
     change((d) => ({ ...d, symbols: d.symbols.filter((s) => s.id !== id) }))
     if (useForge.getState().selected === id) useForge.getState().select(null)

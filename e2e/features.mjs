@@ -71,6 +71,19 @@ await step('Symbols'); await p.locator('.layers .pick').first().click()
 
 // size and turn with the corner handle; drag to move
 await click('Outside'); await p.waitForTimeout(700)
+{
+  // hold it: both middle lines show; drag away: they dim; come back close: it snaps to the middle
+  await click('Centre'); await settle(); const mid = (await design()).symbols[0], lines = () => p.evaluate(() => window.forge.viewer.guides.map((g) => g.visible && g.material.linewidth))
+  const box = await p.locator('.canvas').boundingBox(), hx = box.x + box.width / 2, hy = box.y + box.height / 2
+  ok('no middle lines until it is held', (await lines()).every((v) => v === false))
+  await p.mouse.move(hx, hy); await p.mouse.down(); ok('middle lines light up when held in the middle', (await lines()).every((v) => v === 3.5), String(await lines()))
+  await p.mouse.move(hx + 70, hy - 50, { steps: 5 }); await p.waitForTimeout(150); ok('and dim when dragged off it', (await lines()).every((v) => v === 1.5)); await shot('guides')
+  await p.mouse.move(hx + 9, hy - 50, { steps: 5 }); await p.waitForTimeout(150); ok('snaps across only', (await design()).symbols[0].x === 0 && (await design()).symbols[0].y > mid.y + 0.3 && String(await lines()) === '3.5,1.5')
+  await p.mouse.move(hx + 9, hy + 8, { steps: 5 }); await p.waitForTimeout(150); let q = (await design()).symbols[0]; ok('snaps to the exact middle', q.x === 0 && q.y === mid.y); await shot('snapped')
+  await p.keyboard.down('Alt'); await p.mouse.move(hx + 10, hy + 9); q = (await design()).symbols[0]; ok('Alt lets it sit just off the middle', q.x !== 0 && q.y !== mid.y); await p.keyboard.up('Alt')
+  await p.mouse.move(hx + 60, hy + 40); await p.mouse.up(); await settle(); ok('lines go when let go', (await lines()).every((v) => v === false))
+  await click('Centre'); await settle(); q = (await design()).symbols[0]; ok('Centre button', q.x === 0 && q.y === mid.y, `${q.x}, ${q.y}`)
+}
 const c = await p.locator('.canvas').boundingBox(), mx = c.x + c.width / 2, my = c.y + c.height / 2
 await p.mouse.move(mx, my); await p.mouse.down(); await p.mouse.move(mx + 50, my - 60, { steps: 6 }); await p.mouse.up(); await settle()
 let s = (await design()).symbols[0]; ok('drag right and up moves it right and up', s.x > 0.3 && s.y > 0.3, `${s.x}, ${s.y}`); await shot('moved')

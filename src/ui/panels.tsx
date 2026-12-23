@@ -222,7 +222,7 @@ export function SymbolsPanel() {
     {d.symbols.length > 0 && !s && <p className="hint">Pick a symbol in the list, or click it on the pad, to change it.</p>}
     {s && <>
       <Section title="Symbol">
-        <div className="row"><button className="quiet" onClick={() => setSwapping(true)}>Swap</button><button className="quiet" onClick={() => edit.copySymbol(s.id)}>Duplicate</button>
+        <div className="row"><button className="quiet" onClick={() => setSwapping(true)}>Swap</button><button className="quiet" onClick={() => edit.copySymbol(s.id)}>Duplicate</button><button className="quiet" title="Put it in the middle of the pad" onClick={() => edit.centreSymbol(s.id)}>Centre</button>
           {d.symbols.length > 1 && <><button className="quiet" onClick={() => edit.moveSymbol(s.id, 1)}>Forward</button><button className="quiet" onClick={() => edit.moveSymbol(s.id, -1)}>Back</button></>}</div>
         {s.art.kind === 'text' && <label className="textfield">Text<input value={s.art.text} maxLength={16} onChange={(e) => s.art.kind === 'text' && set({ art: { ...s.art, text: e.target.value } })} /></label>}
         {s.art.kind === 'image' && <>
@@ -244,7 +244,7 @@ export function SymbolsPanel() {
         <Slider label="Across" value={s.x} min={-6} max={6} on={(x) => set({ x })} />
         <Slider label="Up" value={s.y} min={-4.5} max={6} on={(y) => set({ y })} />
         <Slider label="Stretch" value={Math.round(s.stretch * 100)} min={40} max={200} step={5} unit="%" on={(v) => set({ stretch: v / 100 })} />
-        <div className="row"><button className="quiet" onClick={() => set({ x: 0, y: 0 })}>Centre</button><button className="quiet" aria-pressed={s.flip} onClick={() => set({ flip: !s.flip })}>Mirror</button><button className="quiet" onClick={() => set({ rotation: 0, stretch: 1 })}>Straighten</button></div>
+        <div className="row"><button className="quiet" aria-pressed={s.flip} onClick={() => set({ flip: !s.flip })}>Mirror</button><button className="quiet" onClick={() => set({ rotation: 0, stretch: 1 })}>Straighten</button></div>
       </Section>
       <Section title="Backing" open={s.plate !== 'none'}>
         <Segments label="Shape" value={s.plate} options={PLATES} on={(plate) => set({ plate })} />

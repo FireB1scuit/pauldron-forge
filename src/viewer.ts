@@ -1,15 +1,20 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js'
+import { LineSegments2 } from 'three/addons/lines/LineSegments2.js'
+import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import type { SymbolLayer } from './design'
 import type { BuiltPad } from './geometry/build'
-import { localCoords, surfaceFor, type Frame, type V3 } from './geometry/surface'
+import { localCoords, middleOf, surfaceFor, type Frame, type V3 } from './geometry/surface'
 import { edit, useForge, type Paint, type Zone } from './store'
 
 export type View = 'front' | 'left' | 'right' | 'top' | 'back' | 'angle'
 const VIEWS: Record<View, V3> = { front: [0, 1, 0.08], left: [1, 0.35, 0.1], right: [-1, 0.35, 0.1], top: [0, 0.5, 1], back: [0.15, -1, 0.1], angle: [0.55, 1, 0.42] }
 
 const ZONES: Zone[] = ['panel', 'trim', 'symbol', 'detail']
+/** A symbol this close to a middle line settles onto it, mm. */
+const SNAP = 0.3
 const RESIN = new THREE.Color('#868e8b')
 
 export class Viewer {
@@ -19,6 +24,8 @@ export class Viewer {
   private controls: OrbitControls
   private mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>
   private outline: THREE.LineLoop<THREE.BufferGeometry, THREE.LineBasicMaterial>
+  /** The pad's middle lines, up and across, shown while a symbol is dragged. */
+  private guides: [LineSegments2, LineSegments2]
   private handle: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>
   private colours = { panel: { value: RESIN.clone() }, trim: { value: RESIN.clone() }, symbol: { value: RESIN.clone() }, detail: { value: RESIN.clone() } }
   private metal = { value: new THREE.Vector4() } // how metallic each of ZONES is
@@ -62,7 +69,13 @@ export class Viewer {
     this.handle = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshBasicMaterial({ color: '#f0b429', depthTest: false, transparent: true }))
     this.handle.renderOrder = 6
     this.outline.visible = this.handle.visible = false
-    this.scene.add(this.outline, this.handle)
+    const guide = () => {
+      const l = new LineSegments2(new LineSegmentsGeometry(), new LineMaterial({ color: '#22c7f5', depthTest: false, transparent: true }))
+      l.renderOrder = 4; l.frustumCulled = false; l.visible = false
+      return l
+    }
+    this.guides = [guide(), guide()]
+    this.scene.add(this.outline, this.handle, ...this.guides)
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement)
     Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.12, enablePan: false, minDistance: 14, maxDistance: 70, rotateSpeed: 0.8 })
@@ -182,6 +195,40 @@ export class Viewer {
     this.handle.position.set(...put(hw, hh))
   }
 
+  /** Draw the middle lines over the part of the pad facing the camera. */
+  private showGuides(middle: number) {
+    const surf = surfaceFor(useForge.getState().design), eye = this.camera.position
+    this.guides.forEach((g, across) => {
+      const pts: number[] = []
+      for (const way of [-1, 1]) {
+        let last: Frame | null = null
+        for (let k = 0; k <= 90; k++) {
+          const a = way * k * 0.1, f = across ? surf.walk(surf.centre, a, middle) : surf.walk(surf.centre, 0, middle + a)
+          // far round the side, level steps along the surface start to climb: the line ends there
+          if (f.p[1] < 0.02 || f.p[2] < 0 || (across && last && f.p[2] > last.p[2] + 0.002)) break
+          const seen = f.n[0] * (eye.x - f.p[0]) + f.n[1] * (eye.y - f.p[1]) + f.n[2] * (eye.z - f.p[2]) > 0
+          if (last && seen) for (const q of [last, f]) pts.push(...q.p.map((v, i) => v + q.n[i] * 0.05))
+          last = f
+        }
+      }
+      g.geometry.dispose()
+      g.geometry = new LineSegmentsGeometry()
+      if (pts.length) g.geometry.setPositions(pts)
+      g.visible = pts.length > 0
+    })
+  }
+
+  /** A middle line brightens while the symbol sits on it. */
+  private lightGuides(on: [boolean, boolean]) {
+    this.guides.forEach((g, i) => { g.material.linewidth = on[i] ? 3.5 : 1.5; g.material.opacity = on[i] ? 1 : 0.75 })
+    this.dirty = true
+  }
+
+  private hideGuides() {
+    this.guides.forEach((g) => { g.visible = false })
+    this.dirty = true
+  }
+
   private sizeHandle() {
     this.handle.scale.setScalar(this.camera.position.distanceTo(this.handle.position) * 0.0085)
   }
@@ -195,7 +242,7 @@ export class Viewer {
 
   private bindPointer() {
     const el = this.renderer.domElement
-    type Grab = { id: string; mode: 'move' | 'turn'; dx: number; dy: number; frame: Frame; size0: number; r0: number; a0: number; rot0: number }
+    type Grab = { id: string; mode: 'move' | 'turn'; dx: number; dy: number; frame: Frame; size0: number; r0: number; a0: number; rot0: number; middle: number }
     let grab: Grab | null = null
     const hit = (e: PointerEvent) => {
       const { o, d } = this.ray(e), surf = surfaceFor(useForge.getState().design), p = surf.raycast(o, d)
@@ -226,12 +273,15 @@ export class Viewer {
       if (sel && onHandle(e)) {
         const surf = surfaceFor(st.design), frame = surf.walk(surf.centre, sel.x, sel.y), h = hit(e)
         const [a, b] = h ? localCoords(frame, h.f.p, h.f.n) : [sel.size / 2, sel.size / 2]
-        grab = { id: sel.id, mode: 'turn', dx: 0, dy: 0, frame, size0: sel.size, r0: Math.max(0.3, Math.hypot(a, b)), a0: Math.atan2(b, a), rot0: sel.rotation }
+        grab = { id: sel.id, mode: 'turn', dx: 0, dy: 0, frame, size0: sel.size, r0: Math.max(0.3, Math.hypot(a, b)), a0: Math.atan2(b, a), rot0: sel.rotation, middle: 0 }
       } else {
         const k = pick(e)
         if (!k) { if (st.selected) st.select(null); return }
         const [x, y] = localCoords(k.h.surf.centre, k.h.f.p, k.h.f.n)
-        grab = { id: k.s.id, mode: 'move', dx: k.s.x - x, dy: k.s.y - y, frame: k.fr, size0: 0, r0: 0, a0: 0, rot0: 0 }
+        const middle = middleOf(st.design)
+        grab = { id: k.s.id, mode: 'move', dx: k.s.x - x, dy: k.s.y - y, frame: k.fr, size0: 0, r0: 0, a0: 0, rot0: 0, middle }
+        this.showGuides(middle)
+        this.lightGuides([k.s.x === 0, k.s.y === middle])
         st.select(k.s.id); st.setTab('symbols')
       }
       e.stopImmediatePropagation()
@@ -246,8 +296,13 @@ export class Viewer {
       if (grab.mode === 'move') {
         let [x, y] = localCoords(h.surf.centre, h.f.p, h.f.n)
         x += grab.dx; y += grab.dy
-        if (Math.abs(x) < 0.18 && !e.altKey) x = 0 // settle on the centre line
-        edit.symbol(grab.id, { x: round(x), y: round(y) })
+        if (!e.altKey) {
+          if (Math.abs(x) < SNAP) x = 0
+          if (Math.abs(y - grab.middle) < SNAP) y = grab.middle
+        }
+        x = round(x); y = round(y)
+        this.lightGuides([x === 0, y === grab.middle])
+        edit.symbol(grab.id, { x, y })
       } else {
         const [a, b] = localCoords(grab.frame, h.f.p, h.f.n)
         let rot = grab.rot0 - ((Math.atan2(b, a) - grab.a0) * 180) / Math.PI
@@ -260,6 +315,7 @@ export class Viewer {
     const up = () => {
       if (!grab) return
       grab = null
+      this.hideGuides()
       this.controls.enabled = true
       useForge.getState().end()
     }

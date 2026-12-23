@@ -355,3 +355,14 @@ export function surfaceFor(d: Pick<Design, 'pad' | 'large'>): PadSurface {
   if (!s) cache.set(spec.key, (s = new PadSurface(spec)))
   return s
 }
+
+/** How far up from the surface's reference point the middle of the open panel is, midway between the two trims. */
+export function middleOf(d: Design): number {
+  const surf = surfaceFor(d), { upper: U, lower: L } = d
+  const bottom = (L.profile !== 'none' ? L.width : 0) + (L.plate ? L.plateRise : 0)
+  const rim = surf.topAt(U.profile !== 'none' ? (surf.spec.step?.depth ?? 0) + U.width + (U.block ? 1 : 0) : 0)
+  const z = (bottom + rim) / 2
+  let lo = -4, hi = 5
+  for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2; if (surf.walk(surf.centre, 0, m).p[2] < z) lo = m; else hi = m }
+  return Math.round(lo * 100) / 100
+}

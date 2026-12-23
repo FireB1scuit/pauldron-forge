@@ -3,6 +3,7 @@ import {
   DEFAULT_SURFACE, detailDefaults, icon, isChain, newSymbol, padDefaults, patternDefaults,
   type Art, type Design, type Detail, type EdgeCut, type Pattern, type PlateShape, type Profile, type Trim,
 } from './design'
+import { middleOf } from './geometry/surface'
 import { MARKS } from './art/marks'
 import { chapterList, loadChapters } from './art/library'
 
@@ -77,8 +78,7 @@ export function rollPad(d: Design, r: Rng, chapters: string[], keepSymbols = fal
     },
     upper, lower, corners: 'joined',
     symbols: keepSymbols ? d.symbols : [newSymbol(art, {
-      // high enough to clear the lower trim
-      y: 0.5, size: plate !== 'none' ? 4 : crowded ? 4.4 : 4.8, soft: art.kind === 'chapter' ? CRISP : 0.35, plate, plateSize: 1.2,
+      y: middleOf({ ...d, upper, lower }), size: plate !== 'none' ? 4 : crowded ? 4.4 : 4.8, soft: art.kind === 'chapter' ? CRISP : 0.35, plate, plateSize: 1.2,
     })],
   }
 }

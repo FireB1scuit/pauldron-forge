@@ -111,7 +111,7 @@ export function App() {
           {colours && <div className="swatches">{swatch('panel', 'Panel')}{swatch('trim', 'Trim')}{swatch('symbol', 'Symbol')}{swatch('detail', 'Rivets')}<small>Only for looking. Prints have no colour.</small></div>}
         </div>
         <p className="status" role="status">{error ? <b>{error}</b> : busy ? 'Shaping…' : pad ? `${pad.size.map((v) => v.toFixed(1)).join(' × ')} mm` : ''}</p>
-        {tab === 'symbols' && selected && <p className="tip">Drag to move. Pull the corner dot to size and turn.</p>}
+        {tab === 'symbols' && selected && <p className="tip">Drag to move (Alt: no snapping). Corner dot sizes and turns.</p>}
         {notice && <p className={`notice ${notice.bad ? 'bad' : ''}`} role="alert">{notice.text}</p>}
       </main>
     </div>

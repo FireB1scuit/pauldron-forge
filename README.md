@@ -5,7 +5,7 @@ Design a shoulder pad for your miniatures in the browser and download it ready t
 1. **Pad**: Tacticus, Phobos, Gravis or Terminator (two sizes). Every pad starts blank, with the kit parts' shallow notches in the back edge (you can switch them off).
 2. **Surface**: scales, studs, hexes, plating, circuitry, heraldic splits and more, plus battle damage.
 3. **Upper and lower trim**: pick a shape, then its width, height, inner edge and decoration. Rivets, runes, links and teeth are always whole: the spacing stretches to fit. On Gravis and Terminator pads the upper trim is one even strip that starts level with the clearance step. Two trims of the same shape join on a diagonal at the corners, like a picture frame; or choose which one owns the corners. Each has extras such as a crest or a centre plate.
-4. **Symbols**: over 4,000 to search, letters and numbers in several typefaces, or your own SVG, PNG or JPG. Drag, size and turn them on the pad, raised or carved.
+4. **Symbols**: over 4,000 to search, letters and numbers in several typefaces, or your own SVG, PNG or JPG. Drag, size and turn them on the pad, raised or carved. Middle lines show while you drag, and symbols snap to them (hold Alt to stop that).
 5. **Save & print**: download an STL in millimetres, keep pads in your browser, or share one as a link.
 
 Decoration never touches the gluing face, its notches or the hollow, so a pad fits the same however it is decorated.
