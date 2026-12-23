@@ -44,7 +44,12 @@ export function App() {
   useEffect(() => {
     viewer.current?.setSelection(tab === 'symbols' ? design.symbols.find((s) => s.id === selected) ?? null : null)
   }, [design, selected, tab])
-  useEffect(() => { const t = setTimeout(() => void keepDraft(design).catch(() => {}), 500); return () => clearTimeout(t) }, [design])
+  useEffect(() => { const t = setTimeout(() => void keepDraft(design).catch(() => {}), 150); return () => clearTimeout(t) }, [design])
+  useEffect(() => {
+    const flush = () => void keepDraft(useForge.getState().design).catch(() => {})
+    addEventListener('pagehide', flush)
+    return () => removeEventListener('pagehide', flush)
+  }, [])
   useEffect(() => { panel.current?.scrollTo(0, 0) }, [tab])
   useEffect(() => {
     const key = (e: KeyboardEvent) => {

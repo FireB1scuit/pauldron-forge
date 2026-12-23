@@ -69,9 +69,17 @@ export async function rasterise(a: Art): Promise<Mask> {
   g.drawImage(im, 0, 0, MASK_N, MASK_N)
   const d = g.getImageData(0, 0, MASK_N, MASK_N)
   const alpha = new Uint8Array(MASK_N * MASK_N), lum = new Uint8Array(MASK_N * MASK_N)
-  let clear = 0
-  for (let i = 0; i < alpha.length; i++) if (d.data[i * 4 + 3] < 128) clear++
-  const cutout = clear > alpha.length * 0.32 // already has a see-through background (beyond our own border)
+  // a see-through background shows up as gaps inside the picture's own box
+  const [x0, y0, x1, y1] = bounds(d.data, MASK_N, MASK_N)
+  let clear = 0, dark = 0, light = 0
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+    const o = (y * MASK_N + x) * 4
+    if (d.data[o + 3] < 128) clear++
+    else if (0.299 * d.data[o] + 0.587 * d.data[o + 1] + 0.114 * d.data[o + 2] < a.threshold * 255) dark++
+    else light++
+  }
+  // mostly dark art with light details (eyes, lettering) keeps those details; anything else uses its outline
+  const cutout = clear > (x1 - x0) * (y1 - y0) * 0.05 && !(dark > light && light > dark * 0.03)
   for (let i = 0; i < alpha.length; i++) {
     const o = i * 4, al = d.data[o + 3] / 255
     const l = (0.299 * d.data[o] + 0.587 * d.data[o + 1] + 0.114 * d.data[o + 2]) / 255
@@ -85,8 +93,21 @@ export async function rasterise(a: Art): Promise<Mask> {
   return { alpha, lum }
 }
 
+/** Where the artwork sits on a plain background, and whether that background is dark. Null if there isn't one. */
+function onPlain(d: Uint8ClampedArray, w: number, h: number): { box: [number, number, number, number]; dark: boolean } | null {
+  const at = (x: number, y: number) => { const o = (y * w + x) * 4; return [d[o], d[o + 1], d[o + 2], d[o + 3]] }
+  const corners = [at(0, 0), at(w - 1, 0), at(0, h - 1), at(w - 1, h - 1)], bg = corners[0]
+  const far = (c: ArrayLike<number>, o = 0) => Math.max(Math.abs(c[o] - bg[0]), Math.abs(c[o + 1] - bg[1]), Math.abs(c[o + 2] - bg[2]))
+  if (corners.some((c) => c[3] < 250 || far(c) > 40)) return null
+  let x0 = w, y0 = h, x1 = 0, y1 = 0
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++)
+    if (far(d, (y * w + x) * 4) > 70) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y }
+  if (x1 <= x0 || y1 <= y0) return null
+  return { box: [x0, y0, x1 + 1, y1 + 1], dark: 0.299 * bg[0] + 0.587 * bg[1] + 0.114 * bg[2] < 110 }
+}
+
 /** Read an uploaded SVG or picture, trim it, and store it compactly. */
-export async function importImage(file: File): Promise<{ data: string; name: string }> {
+export async function importImage(file: File): Promise<{ data: string; name: string; invert: boolean }> {
   if (file.size > 12e6) throw new Error('That file is over 12 MB. Please use a smaller picture.')
   const url = await new Promise<string>((ok, no) => {
     const r = new FileReader()
@@ -103,6 +124,7 @@ export async function importImage(file: File): Promise<{ data: string; name: str
   g.imageSmoothingQuality = 'high'
   g.drawImage(im, 0, 0, w, h)
   const out = canvas()
-  fitDraw(out, c, w, h, bounds(g.getImageData(0, 0, w, h).data, w, h))
-  return { data: out.canvas.toDataURL('image/png'), name: file.name.replace(/\.[^.]+$/, '') || 'Picture' }
+  const px = g.getImageData(0, 0, w, h).data, plain = onPlain(px, w, h)
+  fitDraw(out, c, w, h, plain?.box ?? bounds(px, w, h))
+  return { data: out.canvas.toDataURL('image/png'), name: file.name.replace(/\.[^.]+$/, '') || 'Picture', invert: !!plain?.dark }
 }

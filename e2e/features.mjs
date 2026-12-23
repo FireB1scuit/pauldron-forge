@@ -1,0 +1,91 @@
+// Uses each feature like a person would and checks the result: node e2e/features.mjs <folder> [url]
+import { chromium } from '@playwright/test'
+import { readFileSync } from 'node:fs'
+const [out, url = 'http://127.0.0.1:4317/'] = process.argv.slice(2)
+const b = await chromium.launch({ channel: 'chrome', args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] })
+const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] })
+const p = await ctx.newPage(), bad = []
+p.on('console', (m) => { if (m.type() === 'error') bad.push(m.text()) })
+p.on('pageerror', (e) => bad.push(String(e)))
+p.on('response', (r) => { if (r.status() >= 400) bad.push(`${r.status()} ${r.url()}`) })
+let fails = 0
+const ok = (name, pass, info = '') => { if (!pass) fails++; console.log(pass ? 'ok  ' : 'FAIL', name, info) }
+const settle = (q = p) => q.waitForFunction(() => { const f = window.forge, s = f?.built.getState(); return s?.pad && !s.busy && s.quality === 'fine' && s.design === f.store.getState().design }, null, { timeout: 15000 })
+const design = (q = p) => q.evaluate(() => window.forge.store.getState().design)
+const volume = () => p.evaluate(() => window.forge.built.getState().pad.volume)
+const step = (n) => p.locator('.rail button', { hasText: n }).click()
+const shot = (n) => p.screenshot({ path: `${out}/f_${n}.png` })
+const click = (n) => p.getByRole('button', { name: n, exact: true }).click()
+
+await p.goto(url); await settle()
+let d = await design()
+ok('opens on a blank pad', d.upper.profile === 'none' && d.lower.profile === 'none' && d.surface.pattern === 'smooth' && !d.symbols.length)
+const blank = await volume(); await shot('blank')
+
+// letters
+await step('Symbols'); await click('Add a symbol'); await click('Letters')
+await p.getByLabel('Letters or numbers').fill('IX'); await click('Use these letters'); await settle()
+ok('letters raise the pad', await volume() > blank + 0.5, (await volume() - blank).toFixed(2) + ' mm³'); await shot('letters')
+await click('Undo'); await settle(); ok('undo removes them', (await design()).symbols.length === 0 && Math.abs(await volume() - blank) < 0.01)
+await click('Redo'); await settle(); ok('redo brings them back', (await design()).symbols.length === 1)
+await p.getByRole('button', { name: 'Remove', exact: true }).click(); await settle()
+
+// your own pictures: an SVG with a clear background, and a white-backed PNG
+const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M50 5L95 95H5Z"/></svg>'
+await click('Add a symbol'); await click('Your own')
+await p.locator('dialog input[type=file]').setInputFiles({ name: 'chapter.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(svg) })
+await p.waitForSelector('dialog', { state: 'detached' }); await settle()
+const svgAdd = await volume() - blank; ok('SVG upload', svgAdd > 1, svgAdd.toFixed(2) + ' mm³'); await shot('svg')
+const picture = (bg, ink) => p.evaluate(([bg, ink]) => { const c = document.createElement('canvas'); c.width = c.height = 300; const g = c.getContext('2d'); g.fillStyle = bg; g.fillRect(0, 0, 300, 300); g.fillStyle = ink; g.beginPath(); g.moveTo(150, 75); g.lineTo(225, 225); g.lineTo(75, 225); g.fill(); return c.toDataURL().split(',')[1] }, [bg, ink])
+for (const [name, bg, ink] of [['white', '#fff', '#111'], ['black', '#000', '#eee']]) {
+await click('Swap'); await click('Your own')
+await p.locator('dialog input[type=file]').setInputFiles({ name: 'chapter.png', mimeType: 'image/png', buffer: Buffer.from(await picture(bg, ink), 'base64') })
+await p.waitForSelector('dialog', { state: 'detached' }); await settle()
+const pngAdd = await volume() - blank; ok(`PNG on ${name} gives the same shape`, Math.abs(pngAdd / svgAdd - 1) < 0.06, pngAdd.toFixed(2) + ' mm³')
+}
+
+// size and turn with the corner handle; drag to move
+await click('Outside'); await p.waitForTimeout(700)
+const c = await p.locator('.canvas').boundingBox(), mx = c.x + c.width / 2, my = c.y + c.height / 2
+await p.mouse.move(mx, my); await p.mouse.down(); await p.mouse.move(mx + 50, my - 60, { steps: 6 }); await p.mouse.up(); await settle()
+let s = (await design()).symbols[0]; ok('drag right and up moves it right and up', s.x > 0.3 && s.y > 0.3, `${s.x}, ${s.y}`); await shot('moved')
+await p.keyboard.press('ArrowLeft'); ok('arrow keys nudge', Math.abs((await design()).symbols[0].x - (s.x - 0.1)) < 0.011)
+
+// pads, both sides, STL files
+await step('Pad'); await p.locator('.pads button', { hasText: 'Gravis' }).click(); await settle()
+ok('symbol survives changing pad', (await design()).symbols.length === 1 && (await design()).upper.profile === 'none'); await shot('gravis')
+const stl = async (dl) => {
+  const f = readFileSync(await dl.path()), n = f.readUInt32LE(80), lo = [9e9, 9e9, 9e9], hi = [-9e9, -9e9, -9e9], edges = new Map()
+  for (let t = 0; t < n; t++) {
+    const v = [0, 1, 2].map((k) => { const o = 84 + t * 50 + 12 + k * 12, q = [0, 4, 8].map((e) => f.readFloatLE(o + e)); q.forEach((x, i) => { lo[i] = Math.min(lo[i], x); hi[i] = Math.max(hi[i], x) }); return q.join() })
+    for (let k = 0; k < 3; k++) { const a = v[k], z = v[(k + 1) % 3], key = a < z ? a + '|' + z : z + '|' + a; edges.set(key, (edges.get(key) ?? 0) + (a < z ? 1 : -1)) }
+  }
+  return { name: dl.suggestedFilename(), whole: f.length === 84 + n * 50, open: [...edges.values()].filter((x) => x).length, tris: n, lo, hi }
+}
+await step('Save'); const got = []; p.on('download', (x) => got.push(x))
+await p.getByRole('button', { name: 'Download left and right' }).click()
+for (let i = 0; i < 100 && got.length < 2; i++) await p.waitForTimeout(200)
+for (const g of got) { const r = await stl(g); ok(`STL ${r.name}`, r.whole && r.open === 0, `${r.tris} triangles, ${r.open} open edges, ${r.hi.map((x, i) => (x - r.lo[i]).toFixed(1)).join(' × ')} mm`) }
+ok('two files', got.length === 2)
+
+// saving and opening
+await p.getByLabel('Pad name').fill('Sergeant'); await click('Save this pad'); await p.waitForSelector('.saved li')
+await p.waitForTimeout(250); await p.reload(); await settle(); d = await design()
+ok('work survives a reload', d.name === 'Sergeant' && d.symbols.length === 1 && d.pad === 'gravis', JSON.stringify([d.name, d.pad, d.symbols.length]))
+await step('Pad'); await p.locator('.looks button').filter({ has: p.getByText('Riveted', { exact: true }) }).click(); await settle()
+await step('Save'); await p.locator('.saved li button').first().click(); await settle()
+ok('saved pad opens again', (await design()).upper.profile === 'none'); await shot('saved')
+await step('Upper trim'); await p.getByRole('radio', { name: 'Rope' }).click()
+await step('Save'); await p.getByText('Move or share a design').click(); await click('Copy share link')
+const link = await p.evaluate(() => navigator.clipboard.readText())
+const q = await (await b.newContext()).newPage(); await q.goto(link); await settle(q); d = await design(q)
+ok('share link opens the same pad', d.pad === 'gravis' && d.upper.profile === 'rope' && d.name === 'Sergeant', `${link.length} characters`)
+
+// phone
+const m = await (await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true })).newPage()
+await m.goto(url); await settle(m); await m.locator('.rail button', { hasText: 'Upper' }).click(); await m.getByRole('radio', { name: 'Flat' }).click(); await settle(m); await m.waitForTimeout(200)
+await m.screenshot({ path: `${out}/f_phone.png` })
+ok('phone page does not scroll sideways', await m.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+ok('no errors', bad.length === 0, bad.join(' | '))
+console.log(fails ? `${fails} FAILED` : 'all passed')
+await b.close()

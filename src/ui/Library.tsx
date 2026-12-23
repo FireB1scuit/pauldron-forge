@@ -29,7 +29,7 @@ export function Library({ onPick, onClose, title }: { onPick: (a: Art) => void; 
     if (!f) return
     try {
       const im = await importImage(f)
-      pick({ kind: 'image', id: newId(), name: im.name, data: im.data, invert: false, threshold: 0.5, depth: false })
+      pick({ kind: 'image', id: newId(), name: im.name, data: im.data, invert: im.invert, threshold: 0.5, depth: false })
     } catch (e) { say((e as Error).message, true) }
   }
   const shelves = ['Markings', ...SHELVES.map((s) => s.name), 'Everything', 'Letters', 'Your own']
