@@ -112,3 +112,14 @@ it('opens designs saved with trim shapes that no longer exist', () => {
   expect([corners('lower', 'flat'), corners('upper', 'flat'), corners('upper', 'bevel'), corners('upper', 'flat', 3), corners('lower', 'flat', 3)]).toEqual(['joined', 'joined', 'upper', 'upper', 'lower'])
   expect([d.version, d.upper.profile, d.upper.width, d.lower.profile, d.notches]).toEqual([3, 'double', 0.7, 'bevel', true])
 })
+
+it('the symbol later in the order lies over the earlier one, and only lifts where it needs to', () => {
+  const big = newSymbol({ kind: 'mark', name: 'big' }, { size: 4, height: 0.3 }), small = newSymbol({ kind: 'mark', name: 'small' }, { size: 2.5, height: 0.3, x: 2.6 })
+  const base = newDesign(), surf = surfaceFor(base), g = surf.grid(300, 200), h = (symbols: Design['symbols']) => computeHeights({ ...base, symbols }, surf, g, () => disc).h
+  const at = (f: Float32Array, x: number) => { const [i, j] = surf.nearest(g, surf.walk(surf.centre, x, 0).p); return f[j * g.nu + i] }
+  const over = h([big, small]), under = h([small, big]), alone = h([big])
+  expect(at(over, 1.65)).toBeCloseTo(0.6, 2); expect(at(under, 1.65)).toBeCloseTo(0.6, 2) // where they overlap both are up
+  expect(at(over, 0.5)).toBeCloseTo(at(alone, 0.5), 4) // the lower one is untouched beyond it
+  expect(at(under, 0.9)).toBeCloseTo(0.6, 2); expect(at(over, 2.3)).toBeCloseTo(0.6, 2) // the upper one is level past the overlap
+  expect(at(under, -1.8)).toBeLessThan(0.45); expect(Math.max(...over)).toBeLessThan(0.62)
+})

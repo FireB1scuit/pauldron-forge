@@ -54,6 +54,21 @@ if (part === 'use') {
   ok('the dot turns a chain', q.rotation !== s.rotation, `${s.size} mm ${s.rotation}° -> ${q.size} mm ${q.rotation}°`)
   const hang = p.getByRole('slider', { name: 'Hang', exact: true }); await hang.focus(); const was = (await design()).symbols[1].sag; await p.keyboard.press('ArrowRight'); await settle(); ok('hang changes', (await design()).symbols[1].sag !== was)
   await p.getByRole('button', { name: 'Remove', exact: true }).first().click(); await settle(); ok('remove', (await design()).symbols.length === 1)
+  // the order: arrows, then dragging by the grip, for accessories and for symbols
+  const order = async () => (await design()).symbols.map((x) => x.id).join(), rows = () => p.locator('.layers li')
+  for (const [tab, add] of [['Accessories', () => { const f = window.forge; f.store.getState().change((d) => ({ ...d, symbols: [f.newGear({ kind: 'gear', name: 'tome' }, { id: 'a', y: .5 }), f.newGear({ kind: 'gear', name: 'purity-seal' }, { id: 'b', y: 0, x: .6 }), f.newGear({ kind: 'gear', name: 'skull' }, { id: 'c', x: -1 })] }), true) }],
+    ['Symbols', () => { const f = window.forge, g = f.newGear({ kind: 'gear', name: 'bolt' }), s = (o) => ({ ...g, rigid: false, gap: .25, height: .35, size: 4, ...o }); f.store.getState().change((d) => ({ ...d, symbols: [s({ id: 'a', art: { kind: 'chapter', name: 'Ultramarines' }, y: .5 }), { ...g, id: 'g', x: 9 }, s({ id: 'b', art: { kind: 'chapter', name: 'Imperial Fists' }, x: 1, y: .5, size: 3 }), s({ id: 'c', art: { kind: 'chapter', name: 'Black Templars' }, x: -1.5, y: 1.5, size: 3 })] }), true) }]]) {
+    await step(tab); await p.evaluate(add); await settle(); const was = await order(), g = was.includes('g'), pic = tab.toLowerCase(), mm = () => p.evaluate(() => { const b = window.forge.built.getState(); return b.pad.volume + b.gear.reduce((s, x) => s + x.volume, 0) })
+    await shot(`${pic}-order1`); const m0 = await mm()
+    ok(`${tab}: list has the topmost first`, await rows().count() === 3 && await rows().nth(0).getByRole('button', { name: 'Move up' }).isDisabled() && await rows().nth(2).getByRole('button', { name: 'Move down' }).isDisabled())
+    await rows().nth(0).getByRole('button', { name: 'Move down' }).click(); await settle(); ok(`${tab}: arrow moves it down one`, await order() === (g ? 'a,g,c,b' : 'a,c,b'), await order())
+    const from = await rows().nth(0).locator('.grip').boundingBox(), to = await rows().nth(2).boundingBox()
+    await p.mouse.move(from.x + 10, from.y + 20); await p.mouse.down(); await p.mouse.move(from.x + 10, to.y + 30, { steps: 8 }); await p.waitForTimeout(200); await shot(`${pic}-dragging`); await p.mouse.up(); await settle()
+    ok(`${tab}: dragging the grip moves it to the bottom`, await order() === (g ? 'b,g,a,c' : 'b,a,c'), await order()); await shot(`${pic}-order2`)
+    ok(`${tab}: and the pad follows`, Math.abs(await mm() - m0) > 1e-3, `${m0.toFixed(3)} -> ${(await mm()).toFixed(3)} mm³`)
+    await click('Undo'); await click('Undo'); await settle(); ok(`${tab}: undo`, await order() === was, await order())
+  }
+  await p.evaluate(() => { const f = window.forge; f.store.getState().change((d) => ({ ...d, symbols: [f.newGear({ kind: 'gear', name: 'skull' })] }), true) }); await settle(); await step('Accessories')
   // colours
   await click('Colours'); await p.waitForTimeout(150); await shot('colours'); await click('Colours')
   // clicking a symbol on the pad goes to its own tab, and the lists stay apart

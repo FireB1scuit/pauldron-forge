@@ -471,26 +471,50 @@ export function computeHeights(d: Design, surf: PadSurface, g: Grid, fields: Fie
   stud(U, map.upper, map.runsU, true)
   stud(L, map.lower, map.runsL, false)
 
-  // --- symbols
+  // --- symbols, each lying over the ones before it
+  const stack = new Float32Array(N) // how high they stand so far
   for (const p of placed) {
     const { layer } = p
     const lh = Math.max(layer.height, -(spec.wall - MIN_WALL))
     const pr = (layer.size / 2) * layer.plateSize
+    // a raised one lies across whatever it overlaps: level on top of and around it, then easing back down to the pad
+    let base = 0
+    const lift = lh > 0 && p !== placed[0] ? new Float32Array(N).fill(99) : null // distance from the overlap, then height
+    if (lift) {
+      let i0 = g.nu, i1 = -1, j0 = g.nv, j1 = -1, over = 0, all = 0
+      forNear(g, surf, p.frame.p, p.reach, (o) => {
+        const i = o % g.nu, j = (o / g.nu) | 0
+        if (i < i0) i0 = i; if (i > i1) i1 = i; if (j < j0) j0 = j; if (j > j1) j1 = j
+        const [a, b] = toLayer(p, pos, nrm, o * 3)
+        if (layerDist(p, a, b) > 0 || (layer.plate !== 'none' && plateDist(layer.plate, a, b, pr) > 0)) { all++; if (stack[o] > 0.02) { lift[o] = 0; over++; base = Math.max(base, stack[o]) } }
+      })
+      const from = (o: number, q: number) => { if (lift[q] < lift[o]) lift[o] = Math.min(lift[o], lift[q] + Math.hypot(pos[o * 3] - pos[q * 3], pos[o * 3 + 1] - pos[q * 3 + 1], pos[o * 3 + 2] - pos[q * 3 + 2])) }
+      if (over < all * 0.01) base = 0 // only just touching
+      if (base) for (let pass = 0; pass < 2; pass++) for (const d of [1, -1]) for (let j = d > 0 ? j0 : j1; j >= j0 && j <= j1; j += d) {
+        const up = j - d >= j0 && j - d <= j1
+        for (let i = i0; i <= i1; i++) { const o = j * g.nu + i; if (up) { const q = o - d * g.nu; from(o, q); if (i > i0) from(o, q - 1); if (i < i1) from(o, q + 1) } if (i > i0) from(o, o - 1) }
+        for (let i = i1 - 1; i >= i0; i--) { const o = j * g.nu + i; from(o, o + 1) }
+      }
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const o = j * g.nu + i, t = clamp((lift[o] - 1.5) / 2, 0, 1); lift[o] = base * (1 - t * t * (3 - 2 * t)) }
+    }
     forNear(g, surf, p.frame.p, p.reach, (i) => {
       const [a, b] = toLayer(p, pos, nrm, i * 3)
+      let cover = 0, rise = 0
       if (layer.plate !== 'none') {
         const c = cov(plateDist(layer.plate, a, b, pr), e)
-        h[i] += layer.plateHeight * c
+        rise = layer.plateHeight * c; cover = c
         w[i * 3] = Math.max(w[i * 3], c * 0.999)
       }
       const dist = layerDist(p, a, b)
-      if (dist < -e) return
-      let v = reliefAt(layer.relief, dist, layer.soft, p.thick, e)
-      if (layer.relief === 'depth' && p.field.lum) {
+      if (dist < -e && !cover) return
+      let v = dist < -e ? 0 : reliefAt(layer.relief, dist, layer.soft, p.thick, e)
+      if (dist >= -e && layer.relief === 'depth' && p.field.lum) {
         const u = (layer.flip ? -a : a) / layer.stretch / p.mm + MASK_N / 2
         v = cov(dist, e) * (0.08 + 0.92 * sample(p.field.lum, u, MASK_N / 2 - b / p.mm))
       }
-      h[i] += lh * v
+      cover = Math.max(cover, cov(dist, e)); rise += lh * v
+      const now = lift ? stack[i] * (1 - cover) + (base && lift[i]) * cover + rise : stack[i] + rise
+      h[i] += now - stack[i]; stack[i] = now
       w[i * 3 + 1] = Math.max(w[i * 3 + 1], cov(dist, e))
     })
     if (layer.size * Math.min(1, layer.stretch) < 1.5) warnings.push('A symbol is under 1.5 mm wide, so its detail may not print.')

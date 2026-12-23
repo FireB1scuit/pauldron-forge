@@ -110,15 +110,14 @@ export const edit = {
     const s = useForge.getState().design.symbols.find((x) => x.id === id)
     if (s) { const { id: _, ...rest } = s; edit.addSymbol(s.art, { ...rest, x: s.x + 0.6, y: s.y - 0.6 }) }
   },
+  /** Up (+) or down (-) the stack among its own kind: accessories always lie above symbols. */
   moveSymbol: (id: string, by: number) => change((d) => {
-    const i = d.symbols.findIndex((s) => s.id === id)
-    if (i < 0) return d
-    // swap with the next one of its own kind: accessories always sit above symbols
-    let j = i + by
-    while (d.symbols[j] && isGear(d.symbols[j].art) !== isGear(d.symbols[i].art)) j += by
-    if (!d.symbols[j]) return d
-    const symbols = d.symbols.slice(); [symbols[i], symbols[j]] = [symbols[j], symbols[i]]
-    return { ...d, symbols }
+    const it = d.symbols.find((s) => s.id === id)
+    if (!it) return d
+    const kind = d.symbols.filter((s) => isGear(s.art) === isGear(it.art)), i = kind.indexOf(it), j = Math.max(0, Math.min(kind.length - 1, i + by))
+    if (i === j) return d
+    kind.splice(i, 1); kind.splice(j, 0, it)
+    return { ...d, symbols: d.symbols.map((s) => (isGear(s.art) === isGear(it.art) ? kind.shift()! : s)) }
   }),
 }
 

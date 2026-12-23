@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { GEAR, GEAR_MIN, gearInfo } from '../art/gear'
-import { artLabel } from '../art/library'
 import { isGear, newGear, runInfo, type Art, type SymbolLayer } from '../design'
 import { edit, useForge } from '../store'
-import { ArtPreview, Section, Segments, Slider } from './controls'
+import { Section, Segments, Slider } from './controls'
 import { GearLibrary } from './GearLibrary'
+import { Layers } from './Layers'
 
 export function GearPanel() {
-  const d = useForge((s) => s.design), sel = useForge((s) => s.selected), select = useForge((s) => s.select)
+  const d = useForge((s) => s.design), sel = useForge((s) => s.selected)
   const [adding, setAdding] = useState(false), [swapping, setSwapping] = useState(false)
   const list = d.symbols.filter((x) => isGear(x.art)), s = list.find((x) => x.id === sel), run = s && runInfo(s.art), info = s?.art.kind === 'gear' ? gearInfo(s.art.name) : undefined
   const set = (p: Partial<SymbolLayer>) => s && edit.symbol(s.id, p)
@@ -27,18 +27,11 @@ export function GearPanel() {
     {adding && <GearLibrary title="Add an accessory" onPick={(a) => edit.addSymbol(a)} onClose={() => setAdding(false)} />}
     {swapping && s && <GearLibrary title="Swap accessory" onPick={(a) => set(swap(a))} onClose={() => setSwapping(false)} />}
     {!list.length && <p className="empty">No accessories yet. Add skulls, purity seals, blades, books, ammo or trophies, run a chain or belt right across the pad, or use your own 3D model. Then drag it into place.</p>}
-    {!!list.length && <ul className="layers">{list.slice().reverse().map((x) => (
-      <li key={x.id} aria-current={x.id === sel}>
-        <button className="pick" onClick={() => select(x.id === sel ? null : x.id)}><ArtPreview art={x.art} /><span>{artLabel(x.art)}</span></button>
-        <button className="icon" aria-label={x.hidden ? 'Show' : 'Hide'} aria-pressed={x.hidden} title={x.hidden ? 'Show' : 'Hide'} onClick={() => edit.symbol(x.id, { hidden: !x.hidden })}>{x.hidden ? '○' : '●'}</button>
-        <button className="icon" aria-label="Remove" title="Remove" onClick={() => edit.removeSymbol(x.id)}>✕</button>
-      </li>
-    ))}</ul>}
+    {list.length > 0 && <Layers list={list} />}
     {!!list.length && !s && <p className="hint">Pick an accessory in the list, or click it on the pad, to change it.</p>}
     {s && <>
       <Section title="Accessory">
         <div className="row"><button className="quiet" onClick={() => setSwapping(true)}>Swap</button><button className="quiet" onClick={() => edit.copySymbol(s.id)}>Duplicate</button><button className="quiet" title="Put it in the middle of the pad" onClick={() => edit.centreSymbol(s.id)}>Centre</button></div>
-        {list.length > 1 && <div className="row"><button className="quiet" title="Lay it over the others" onClick={() => edit.moveSymbol(s.id, 1)}>Forward</button><button className="quiet" title="Lay it under the others" onClick={() => edit.moveSymbol(s.id, -1)}>Back</button></div>}
       </Section>
       <Section title="Shape">
         {!run && <Segments label="On the curve" value={s.rigid ? 'rigid' : 'morph'} options={[['rigid', 'Rigid'], ['morph', 'Morphing']]} on={(v) => set({ rigid: v === 'rigid' })} />}

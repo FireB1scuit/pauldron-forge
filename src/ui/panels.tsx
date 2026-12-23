@@ -14,6 +14,7 @@ import { specFor } from '../geometry/surface'
 import { deletePad, download, fileName, listPads, savePad, shareLink, type Saved } from '../storage'
 import { edit, reviveDesign, useForge } from '../store'
 import { ArtPreview, Section, Segments, Slider, Tiles, Toggle } from './controls'
+import { Layers } from './Layers'
 import { Library } from './Library'
 import { PatternThumb, TrimThumb } from './thumbs'
 
@@ -199,7 +200,7 @@ const RELIEFS: [Relief, string][] = [['flat', 'Flat'], ['bevel', 'Bevelled'], ['
 const PLATES: [PlateShape, string][] = [['none', 'None'], ['circle', 'Disc'], ['ring', 'Ring'], ['shield', 'Shield'], ['square', 'Square'], ['diamond', 'Diamond'], ['hex', 'Hex']]
 
 export function SymbolsPanel() {
-  const d = useForge((s) => s.design), sel = useForge((s) => s.selected), select = useForge((s) => s.select)
+  const d = useForge((s) => s.design), sel = useForge((s) => s.selected)
   const [adding, setAdding] = useState(false), [swapping, setSwapping] = useState(false)
   const list = d.symbols.filter((x) => !isGear(x.art)), s = list.find((x) => x.id === sel), wall = specFor(d).wall - MIN_WALL
   const set = (p: Parameters<typeof edit.symbol>[1]) => s && edit.symbol(s.id, p)
@@ -217,18 +218,11 @@ export function SymbolsPanel() {
     {adding && <Library title="Add a symbol" onPick={(a) => edit.addSymbol(a, a.kind === 'image' && a.depth ? { relief: 'depth' } : a.kind === 'chapter' ? { soft: CRISP } : {})} onClose={() => setAdding(false)} />}
     {swapping && s && <Library title="Swap symbol" onPick={(art) => set(swap(art))} onClose={() => setSwapping(false)} />}
     {list.length === 0 && <p className="empty">No symbols yet. Pick from over 4,000, type letters or numbers, or use your own picture. Then drag it into place on the pad.</p>}
-    {list.length > 0 && <ul className="layers">{list.slice().reverse().map((x) => (
-      <li key={x.id} aria-current={x.id === sel}>
-        <button className="pick" onClick={() => select(x.id === sel ? null : x.id)}><ArtPreview art={x.art} /><span>{artLabel(x.art)}</span></button>
-        <button className="icon" aria-label={x.hidden ? 'Show' : 'Hide'} aria-pressed={x.hidden} title={x.hidden ? 'Show' : 'Hide'} onClick={() => edit.symbol(x.id, { hidden: !x.hidden })}>{x.hidden ? '○' : '●'}</button>
-        <button className="icon" aria-label="Remove" title="Remove" onClick={() => edit.removeSymbol(x.id)}>✕</button>
-      </li>
-    ))}</ul>}
+    {list.length > 0 && <Layers list={list} />}
     {list.length > 0 && !s && <p className="hint">Pick a symbol in the list, or click it on the pad, to change it.</p>}
     {s && <>
       <Section title="Symbol">
-        <div className="row"><button className="quiet" onClick={() => setSwapping(true)}>Swap</button><button className="quiet" onClick={() => edit.copySymbol(s.id)}>Duplicate</button><button className="quiet" title="Put it in the middle of the pad" onClick={() => edit.centreSymbol(s.id)}>Centre</button>
-          {list.length > 1 && <><button className="quiet" onClick={() => edit.moveSymbol(s.id, 1)}>Forward</button><button className="quiet" onClick={() => edit.moveSymbol(s.id, -1)}>Back</button></>}</div>
+        <div className="row"><button className="quiet" onClick={() => setSwapping(true)}>Swap</button><button className="quiet" onClick={() => edit.copySymbol(s.id)}>Duplicate</button><button className="quiet" title="Put it in the middle of the pad" onClick={() => edit.centreSymbol(s.id)}>Centre</button></div>
         {s.art.kind === 'text' && <label className="textfield">Text<input value={s.art.text} maxLength={16} onChange={(e) => s.art.kind === 'text' && set({ art: { ...s.art, text: e.target.value } })} /></label>}
         {s.art.kind === 'image' && <>
           <Toggle label="Use shading as sculpted depth" value={s.art.depth} hint="For greyscale height pictures: bright is high." on={(depth) => s.art.kind === 'image' && set({ art: { ...s.art, depth }, relief: depth ? 'depth' : 'flat' })} />
