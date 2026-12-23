@@ -205,7 +205,7 @@ Yellow Jackets | g:wasp-sting
 
 # Drawings from the icon set whose finest parts would not print, rebuilt more boldly.
 [Chapters]
-Absolvers | w:human_imperium/astartes_chapters/absolvers 0 0 100 0 fill ; w:human_imperium/astartes_legion/raven-guard 0 26 44 0 cut
+Absolvers | w:human_imperium/astartes_chapters/absolvers 0 0 100 0 fill ; hawk 0 25 44 0 cut
 Angels Vermillion | wings ; blob 0 0 76 ; mask 0 -18 36
 Charnel Guard | w:human_imperium/astartes_chapters/charnel-guard ; mask 0 16 32
 Doom Eagles | w:human_imperium/astartes_chapters/doom-eagles ; mask 0 20 32

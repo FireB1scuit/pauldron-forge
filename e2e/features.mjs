@@ -51,6 +51,24 @@ await p.waitForSelector('dialog', { state: 'detached' }); await settle()
 const pngAdd = await volume() - blank; ok(`PNG on ${name} gives the same shape`, Math.abs(pngAdd / svgAdd - 1) < 0.06, pngAdd.toFixed(2) + ' mm³')
 }
 
+// random symbols and pads, and metallic paint
+const before = (await design()).symbols[0]
+await click('Random symbol'); await settle(); let r1 = (await design()).symbols
+ok('random swaps the selected symbol in place', r1.length === 1 && r1[0].id === before.id && r1[0].size === before.size && ['chapter', 'mark'].includes(r1[0].art.kind), r1[0].art.name); await shot('randomsymbol')
+await click('Random symbol'); await settle(); const r2 = (await design()).symbols[0].art.name
+await click('Undo'); await settle(); ok('each roll undoes on its own', (await design()).symbols[0].art.name === r1[0].art.name && r2 !== r1[0].art.name)
+await click('Undo'); await settle(); ok('back to the picture', (await design()).symbols[0].art.kind === 'image')
+await step('Pad'); await click('Random pad'); await settle(); let rp = await design(); await shot('randompad')
+ok('random pad', rp.pad === 'tacticus' && rp.symbols.length === 1 && rp.symbols[0].art.kind !== 'image' && rp.upper.profile !== 'none' && rp.lower.profile !== 'none', `${rp.surface.pattern}, ${rp.upper.profile}, ${rp.lower.profile}, ${rp.symbols[0].art.name}`)
+await click('Colours'); const pixels = () => p.evaluate(() => { const c = document.querySelector('.canvas canvas'), k = document.createElement('canvas'); k.width = k.height = 64; const g = k.getContext('2d'); g.drawImage(c, 0, 0, 64, 64); return [...g.getImageData(0, 0, 64, 64).data] })
+await p.getByRole('button', { name: 'Trim metallic' }).click(); await p.waitForTimeout(150); const shiny = await pixels(); await shot('metal')
+ok('metallic turns on for one colour', await p.evaluate(() => { const x = window.forge.store.getState().paint; return x.on && x.metal.trim && !x.metal.panel }))
+await p.getByRole('button', { name: 'Trim metallic' }).click(); await p.waitForTimeout(150); const matt = await pixels(); ok('and changes the picture', matt.some((v, i) => Math.abs(v - shiny[i]) > 12))
+await click('Paint preview'); await click('Colours')
+await p.getByText('Keep my symbols').click(); await click('Random pad'); await settle(); ok('random pad can keep symbols', (await design()).symbols[0].id === rp.symbols[0].id); await p.getByText('Keep my symbols').click()
+await click('Undo'); await click('Undo'); await settle(); ok('undo returns to the pad before', (await design()).symbols[0].art.kind === 'image' && (await design()).upper.profile === 'none')
+await step('Symbols'); await p.locator('.layers .pick').first().click()
+
 // size and turn with the corner handle; drag to move
 await click('Outside'); await p.waitForTimeout(700)
 const c = await p.locator('.canvas').boundingBox(), mx = c.x + c.width / 2, my = c.y + c.height / 2

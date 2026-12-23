@@ -144,6 +144,19 @@ export const DEFAULT_SURFACE: Surface = {
   scratches: 0, dents: 0, bullets: 0, chips: 0, wearDepth: 0.2, seed: 1,
 }
 
+/** Good starting sizes for a surface pattern. */
+export function patternDefaults(p: Pattern): Pick<Surface, 'size' | 'height'> {
+  const tall = ({ spikes: [2, 0.7], studs: [1.6, 0.4], rivets: [1.5, 0.3], icon: [2.4, 0.3] } as Partial<Record<Pattern, [number, number]>>)[p]
+  if (tall) return { size: tall[0], height: tall[1] }
+  return ['halved', 'quartered', 'pale', 'bend', 'saltire', 'chevron'].includes(p) ? { size: 1.6, height: 0.15 } : { size: 1.4, height: 0.2 }
+}
+
+/** Good starting sizes for a trim decoration: single pieces, or a band of pattern. */
+export function detailDefaults(d: Detail, width: number): Pick<Trim, 'detailSize' | 'detailGap' | 'detailHeight'> {
+  const band = ['hazard', 'chevrons', 'meander', 'runes', 'notches'].includes(d)
+  return { detailSize: band ? Math.max(0.8, width * 0.9) : d === 'icon' ? 0.95 : 0.6, detailGap: d === 'icon' ? 2 : 1.7, detailHeight: band ? 0.15 : 0.28 }
+}
+
 let counter = 0
 export const newId = () => `s${Date.now().toString(36)}${(counter++).toString(36)}`
 

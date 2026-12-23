@@ -6,7 +6,8 @@ import {
 import { specFor } from './geometry/surface'
 
 export type Tab = 'pad' | 'surface' | 'upper' | 'lower' | 'symbols' | 'finish'
-export interface Paint { on: boolean; panel: string; trim: string; symbol: string; detail: string }
+export type Zone = 'panel' | 'trim' | 'symbol' | 'detail'
+export type Paint = Record<Zone, string> & { on: boolean; metal: Record<Zone, boolean> }
 
 interface State {
   design: Design
@@ -19,7 +20,7 @@ interface State {
   notice: { text: string; bad?: boolean } | null
   setTab: (t: Tab) => void
   select: (id: string | null) => void
-  change: (f: (d: Design) => Design) => void
+  change: (f: (d: Design) => Design, ownStep?: boolean) => void
   begin: () => void
   end: () => void
   undo: () => void
@@ -29,8 +30,8 @@ interface State {
   say: (text: string, bad?: boolean) => void
 }
 
-const PAINT: Paint = { on: false, panel: '#2f4a73', trim: '#c9a24b', symbol: '#e9e4d6', detail: '#a9adad' }
-const savedPaint = () => { try { return { ...PAINT, ...JSON.parse(localStorage.getItem('forge-paint') ?? '{}') } } catch { return PAINT } }
+const PAINT: Paint = { on: false, panel: '#2f4a73', trim: '#c9a24b', symbol: '#e9e4d6', detail: '#a9adad', metal: { panel: false, trim: false, symbol: false, detail: false } }
+const savedPaint = (): Paint => { try { const p = JSON.parse(localStorage.getItem('forge-paint') ?? '{}'); return { ...PAINT, ...p, metal: { ...PAINT.metal, ...p.metal } } } catch { return PAINT } }
 
 let gestureStart: Design | null = null
 let lastPush = 0
@@ -40,13 +41,13 @@ export const useForge = create<State>((set, get) => ({
   design: newDesign(), selected: null, tab: 'pad', live: false, past: [], future: [], paint: savedPaint(), notice: null,
   setTab: (tab) => set({ tab }),
   select: (selected) => set({ selected }),
-  change: (f) => {
+  change: (f, ownStep) => {
     const { design, past, live } = get(), next = f(design)
     if (next === design) return
     if (live) return set({ design: next })
     // quick repeat edits (typing, clicking a stepper) collapse into one undo step
-    const now = Date.now(), merge = now - lastPush < 350 && past.length > 0
-    lastPush = now
+    const now = Date.now(), merge = !ownStep && now - lastPush < 350 && past.length > 0
+    lastPush = ownStep ? 0 : now
     set({ design: next, past: merge ? past : [...past.slice(-79), design], future: [] })
   },
   begin: () => { if (!get().live) { gestureStart = get().design; set({ live: true }) } },

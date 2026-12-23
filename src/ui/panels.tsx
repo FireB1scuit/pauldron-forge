@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  isChain, newDesign, padDefaults, type Art, type Detail, type EdgeCut, type LowerTrim, type PadType, type Pattern, type PlateShape,
-  type Profile, type Relief, type Trim, type UpperTrim,
+  detailDefaults, isChain, newDesign, padDefaults, patternDefaults, type Art, type Detail, type EdgeCut, type LowerTrim, type PadType, type Pattern, type PlateShape,
+  type Profile, type Relief, type SymbolLayer, type Trim, type UpperTrim,
 } from '../design'
 import { CHAPTER_MIN, artLabel } from '../art/library'
 import { build, useBuilt } from '../builder'
 import { MIN_WALL } from '../geometry/build'
 import { STAMP_DETAILS } from '../geometry/patterns'
+import { CRISP, chapterNames, rollArt, rollPad } from '../random'
 import { stlBytes } from '../geometry/stl'
 import { specFor } from '../geometry/surface'
 import { deletePad, download, fileName, listPads, savePad, shareLink, type Saved } from '../storage'
@@ -26,9 +27,6 @@ const PADS: [PadType, string, string][] = [
   ['gravis', 'Gravis', 'Wider, hanging tab'], ['terminator', 'Terminator', 'Tallest, hanging tab'],
 ]
 
-/** Chapter symbols start with a tight bevel, so their narrow parts stand as tall as the rest. */
-const CRISP = 0.15
-
 function ArtPicker({ art, on, label }: { art: Art; on: (a: Art) => void; label: string }) {
   const [open, setOpen] = useState(false)
   return <>
@@ -38,8 +36,13 @@ function ArtPicker({ art, on, label }: { art: Art; on: (a: Art) => void; label: 
   </>
 }
 
+let keepLast = false // remembered while moving between steps
 export function PadPanel() {
-  const d = useForge((s) => s.design), spec = specFor(d)
+  const d = useForge((s) => s.design), spec = specFor(d), [keep, setKeep] = useState(keepLast)
+  const roll = async () => {
+    try { const names = await chapterNames(), f = useForge.getState(); f.load(rollPad(f.design, Math.random, names, keep && f.design.symbols.length > 0)) }
+    catch { useForge.getState().say('The symbols could not be loaded. Check your connection and try again.', true) }
+  }
   return <>
     <Section title="Shoulder pad">
       <div className="pads" role="radiogroup" aria-label="Pad type">{PADS.map(([k, name, note]) => (
@@ -52,6 +55,11 @@ export function PadPanel() {
         : <p className="hint">This pad fits either shoulder.</p>}
       {spec.tab && <Toggle label="Hanging tab" value={d.lower.tab} on={(tab) => edit.lower({ tab })} />}
       <Toggle label="Notches in the back edge" value={d.notches} on={(notches) => edit.design({ notches })} />
+    </Section>
+    <Section title="Random">
+      <button className="primary wide" onClick={() => void roll()}>Random pad</button>
+      {d.symbols.length > 0 && <Toggle label="Keep my symbols" value={keep} on={(v) => { keepLast = v; setKeep(v) }} />}
+      <p className="hint">Rolls a new surface, trims and symbol for this type of pad. Undo brings back the one before.</p>
     </Section>
     <Section title="Start from a look">
       <p className="hint">Sets the surface and both trims. Your symbols stay.</p>
@@ -73,8 +81,7 @@ export function SurfacePanel() {
   const d = useForge((s) => s.design), s = d.surface, deepest = -(specFor(d).wall - MIN_WALL)
   const set = edit.surface
   const choose = (pattern: Pattern) => {
-    const tall = { spikes: [2, 0.7], studs: [1.6, 0.4], rivets: [1.5, 0.3], icon: [2.4, 0.3] }[pattern as string]
-    set({ pattern, ...(tall ? { size: tall[0], height: tall[1] } : ['halved', 'quartered', 'pale', 'bend', 'saltire', 'chevron'].includes(pattern) ? { size: 1.6, height: 0.15 } : { size: 1.4, height: 0.2 }) })
+    set({ pattern, ...patternDefaults(pattern) })
   }
   return <>
     {PATTERNS.map(([title, list]) => (
@@ -121,7 +128,7 @@ function TrimBody({ t, set, which }: { t: Trim; set: (p: Partial<Trim>) => void;
     </Section>
     {t.profile !== 'none' && !isChain(t.profile) && <>
       <Section title="Decoration">
-        <Tiles label="Trim decoration" value={t.detail} options={DETAILS} on={(detail) => set({ detail, detailSize: STAMP_DETAILS.has(detail) ? (detail === 'icon' ? 0.95 : 0.6) : Math.max(0.8, t.width * 0.9), detailGap: detail === 'icon' ? 2 : 1.7, detailHeight: STAMP_DETAILS.has(detail) ? 0.28 : 0.15 })}
+        <Tiles label="Trim decoration" value={t.detail} options={DETAILS} on={(detail) => set({ detail, ...detailDefaults(detail, t.width) })}
           render={(p) => <TrimThumb detail={p} />} />
         {t.detail !== 'none' && <>
           {t.detail === 'icon' && <ArtPicker art={t.detailArt} label="Repeated symbol" on={(detailArt) => set({ detailArt })} />}
@@ -188,10 +195,19 @@ export function SymbolsPanel() {
   const [adding, setAdding] = useState(false), [swapping, setSwapping] = useState(false)
   const s = d.symbols.find((x) => x.id === sel), wall = specFor(d).wall - MIN_WALL
   const set = (p: Parameters<typeof edit.symbol>[1]) => s && edit.symbol(s.id, p)
+  const swap = (art: Art): Partial<SymbolLayer> => s ? { art, relief: s.relief === 'depth' ? 'bevel' : s.relief, ...(art.kind === 'chapter' ? { soft: Math.min(s.soft, CRISP) } : {}) } : {}
+  const roll = async () => {
+    try {
+      const art = rollArt(Math.random, await chapterNames(), s?.art)
+      if (s) useForge.getState().change((x) => ({ ...x, symbols: x.symbols.map((y) => (y.id === s.id ? { ...y, ...swap(art) } : y)) }), true)
+      else edit.addSymbol(art, art.kind === 'chapter' ? { soft: CRISP } : {})
+    } catch { useForge.getState().say('The symbols could not be loaded. Check your connection and try again.', true) }
+  }
   return <>
-    <button className="primary wide" onClick={() => setAdding(true)}>Add a symbol</button>
+    <div className="row"><button className="primary" onClick={() => setAdding(true)}>Add a symbol</button><button className="quiet" onClick={() => void roll()}>Random symbol</button></div>
+    {s && <p className="hint">Random swaps the selected symbol and keeps its place and size.</p>}
     {adding && <Library title="Add a symbol" onPick={(a) => edit.addSymbol(a, a.kind === 'image' && a.depth ? { relief: 'depth' } : a.kind === 'chapter' ? { soft: CRISP } : {})} onClose={() => setAdding(false)} />}
-    {swapping && s && <Library title="Swap symbol" onPick={(art) => set({ art, relief: s.relief === 'depth' ? 'bevel' : s.relief, ...(art.kind === 'chapter' ? { soft: Math.min(s.soft, CRISP) } : {}) })} onClose={() => setSwapping(false)} />}
+    {swapping && s && <Library title="Swap symbol" onPick={(art) => set(swap(art))} onClose={() => setSwapping(false)} />}
     {d.symbols.length === 0 && <p className="empty">No symbols yet. Pick from over 4,000, type letters or numbers, or use your own picture. Then drag it into place on the pad.</p>}
     {d.symbols.length > 0 && <ul className="layers">{d.symbols.slice().reverse().map((x) => (
       <li key={x.id} aria-current={x.id === sel}>

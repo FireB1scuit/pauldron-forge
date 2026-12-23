@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { startBuilding, useBuilt } from '../builder'
 import { designFromHash, keepDraft, lastDraft } from '../storage'
-import { edit, useForge, type Paint, type Tab } from '../store'
+import { edit, useForge, type Tab, type Zone } from '../store'
 import { Viewer, type View } from '../viewer'
 import { LOOKS } from './looks'
 import { FinishPanel, LowerPanel, PadPanel, SurfacePanel, SymbolsPanel, UpperPanel } from './panels'
@@ -72,8 +72,11 @@ export function App() {
     return () => removeEventListener('keydown', key)
   }, [undo, redo])
 
-  const swatch = (k: keyof Paint, name: string) => (
-    <label key={k}><input type="color" value={paint[k] as string} onChange={(e) => setPaint({ [k]: e.target.value, on: true })} />{name}</label>
+  const swatch = (k: Zone, name: string) => (
+    <div key={k}>
+      <label><input type="color" value={paint[k]} onChange={(e) => setPaint({ [k]: e.target.value, on: true })} />{name}</label>
+      <button aria-pressed={paint.metal[k]} aria-label={`${name} metallic`} onClick={() => setPaint({ metal: { ...paint.metal, [k]: !paint.metal[k] }, on: true })}>Metallic</button>
+    </div>
   )
   return (
     <div className="app">
