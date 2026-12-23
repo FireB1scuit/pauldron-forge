@@ -1,6 +1,6 @@
 // Talks to the geometry worker: sends artwork once, then only the newest design.
 import { create } from 'zustand'
-import { artKey, artsIn, type Art, type Design } from './design'
+import { artKey, artsIn, sameShape, type Art, type Design } from './design'
 import { rasterise } from './art/raster'
 import type { BuiltPad, Quality } from './geometry/build'
 import type { Request, Response } from './geometry/worker'
@@ -53,7 +53,10 @@ async function run() {
   running = true
   const { design, live } = useForge.getState()
   const quality: Quality = live ? 'draft' : 'fine'
-  if (shown?.d !== design || (shown.q !== quality && quality === 'fine')) {
+  if (shown && shown.d !== design && sameShape(shown.d, design) && (shown.q === 'fine' || quality === 'draft')) {
+    shown.d = design // only the name or colours changed
+    useBuilt.setState({ design })
+  } else if (shown?.d !== design || (shown.q !== quality && quality === 'fine')) {
     useBuilt.setState({ busy: true })
     try {
       const r = await build(design, quality)

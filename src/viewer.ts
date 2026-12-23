@@ -4,15 +4,14 @@ import { LineMaterial } from 'three/addons/lines/LineMaterial.js'
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js'
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
-import type { SymbolLayer } from './design'
+import { ZONES, type Colours, type SymbolLayer } from './design'
 import type { BuiltPad } from './geometry/build'
 import { localCoords, middleOf, surfaceFor, type Frame, type V3 } from './geometry/surface'
-import { edit, useForge, type Paint, type Zone } from './store'
+import { edit, useForge } from './store'
 
 export type View = 'front' | 'left' | 'right' | 'top' | 'back' | 'angle'
 const VIEWS: Record<View, V3> = { front: [0, 1, 0.08], left: [1, 0.35, 0.1], right: [-1, 0.35, 0.1], top: [0, 0.5, 1], back: [0.15, -1, 0.1], angle: [0.55, 1, 0.42] }
 
-const ZONES: Zone[] = ['panel', 'trim', 'symbol', 'detail']
 /** A symbol this close to a middle line settles onto it, mm. */
 const SNAP = 0.3
 const RESIN = new THREE.Color('#868e8b')
@@ -27,8 +26,8 @@ export class Viewer {
   /** The pad's middle lines, up and across, shown while a symbol is dragged. */
   private guides: [LineSegments2, LineSegments2]
   private handle: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>
-  private colours = { panel: { value: RESIN.clone() }, trim: { value: RESIN.clone() }, symbol: { value: RESIN.clone() }, detail: { value: RESIN.clone() } }
-  private metal = { value: new THREE.Vector4() } // how metallic each of ZONES is
+  private colours = { panel: { value: RESIN.clone() }, pattern: { value: RESIN.clone() }, trim: { value: RESIN.clone() }, symbol: { value: RESIN.clone() }, detail: { value: RESIN.clone() } }
+  private metal = { value: ZONES.map(() => 0) } // how metallic each of ZONES is
   private dirty = true
   private glide: { from: THREE.Vector3; to: THREE.Vector3; t: number } | null = null
   private raf = 0
@@ -109,15 +108,15 @@ export class Viewer {
   private material() {
     const m = new THREE.MeshStandardMaterial({ roughness: 0.6, metalness: 0.04 })
     m.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, { cPanel: this.colours.panel, cTrim: this.colours.trim, cSymbol: this.colours.symbol, cDetail: this.colours.detail, zoneMetal: this.metal })
+      Object.assign(s.uniforms, { cPanel: this.colours.panel, cPattern: this.colours.pattern, cTrim: this.colours.trim, cSymbol: this.colours.symbol, cDetail: this.colours.detail, zoneMetal: this.metal })
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 zone; varying vec3 vZone;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvZone = zone;')
       s.fragmentShader = s.fragmentShader
         .replace('#include <common>', `#include <common>
-          varying vec3 vZone; uniform vec3 cPanel, cTrim, cSymbol, cDetail; uniform vec4 zoneMetal;
+          varying vec3 vZone; uniform vec3 cPanel, cPattern, cTrim, cSymbol, cDetail; uniform float zoneMetal[5];
           float zoneEdge(float v) { float w = max(fwidth(v), 1e-4) * 0.75; return smoothstep(0.5 - w, 0.5 + w, v); }`)
-        .replace('#include <color_fragment>', `float zt = zoneEdge(vZone.x), zd = zt * zoneEdge(vZone.z), zs = zoneEdge(vZone.y);
-          diffuseColor.rgb = mix(mix(mix(cPanel, cTrim, zt), cDetail, zd), cSymbol, zs);
-          float zm = mix(mix(mix(zoneMetal.x, zoneMetal.y, zt), zoneMetal.w, zd), zoneMetal.z, zs);`)
+        .replace('#include <color_fragment>', `float zt = zoneEdge(vZone.x), zd = zoneEdge(vZone.z), zs = zoneEdge(vZone.y);
+          diffuseColor.rgb = mix(mix(mix(cPanel, cPattern, zd), mix(cTrim, cDetail, zd), zt), cSymbol, zs);
+          float zm = mix(mix(mix(zoneMetal[0], zoneMetal[1], zd), mix(zoneMetal[2], zoneMetal[4], zd), zt), zoneMetal[3], zs);`)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.3, zm);')
         .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 1.0, zm);')
         // the room is dimmed for resin; metal is mostly reflection, so it sees the room at full strength
@@ -158,7 +157,7 @@ export class Viewer {
     this.dirty = true
   }
 
-  setPad(b: BuiltPad, paint: Paint) {
+  setPad(b: BuiltPad) {
     const geo = new THREE.BufferGeometry(), buf = new THREE.InterleavedBuffer(b.vertices, 9)
     geo.setAttribute('position', new THREE.InterleavedBufferAttribute(buf, 3, 0))
     geo.setAttribute('normal', new THREE.InterleavedBufferAttribute(buf, 3, 3))
@@ -166,12 +165,14 @@ export class Viewer {
     geo.setIndex(new THREE.BufferAttribute(b.triangles, 1))
     this.mesh.geometry.dispose()
     this.mesh.geometry = geo
-    this.setPaint(paint)
+    this.dirty = true
   }
 
-  setPaint(p: Paint) {
-    for (const k of ZONES) this.colours[k].value.set(p.on ? p[k] : RESIN)
-    this.metal.value.fromArray(ZONES.map((k) => +(p.on && p.metal[k])))
+  setPaint(p: Colours, on: boolean) {
+    const follow = !p.pattern // no colour of its own: the pattern matches the panel
+    const from = (k: (typeof ZONES)[number]) => (k === 'pattern' && follow ? 'panel' : k)
+    for (const k of ZONES) this.colours[k].value.set(on ? p[from(k)] : RESIN)
+    this.metal.value = ZONES.map((k) => +(on && p.metal[from(k)]))
     this.dirty = true
   }
 
@@ -328,13 +329,13 @@ export class Viewer {
   }
 
   /** Small square picture for the saved list. */
-  snapshot(size = 220): string {
+  snapshot(size = 220, from: V3 = VIEWS.angle): string {
     const vis = [this.outline.visible, this.handle.visible]
     this.outline.visible = this.handle.visible = false
     const cam = this.camera.clone()
     cam.aspect = 1; cam.fov = 24; cam.updateProjectionMatrix()
     const keep = this.camera.position.clone(), rot = this.camera.quaternion.clone()
-    this.camera.position.set(...VIEWS.angle).normalize().multiplyScalar(31).add(this.controls.target)
+    this.camera.position.set(...from).normalize().multiplyScalar(31).add(this.controls.target)
     this.camera.lookAt(this.controls.target)
     this.camera.updateMatrixWorld()
     cam.position.copy(this.camera.position); cam.quaternion.copy(this.camera.quaternion); cam.updateMatrixWorld()

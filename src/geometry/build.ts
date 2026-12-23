@@ -366,9 +366,10 @@ export function computeHeights(d: Design, surf: PadSurface, g: Grid, fields: Fie
     for (let i = 0; i < N; i++) {
       if (panel[i] < S.margin - e || keep[i] === 0) continue
       const [s, t] = flatPos(i)
-      const v = patternAt(S.pattern, s, t, S.size, e, S.seed) * cov(panel[i] - S.margin, e) * keep[i]
-      h[i] += carve * v
-      w[i * 3 + 2] = Math.max(w[i * 3 + 2], v)
+      const raw = patternAt(S.pattern, s, t, S.size, e, S.seed), within = cov(panel[i] - S.margin, e) * keep[i]
+      h[i] += carve * raw * within
+      // on cracked armour it's the cracks that take the pattern's colour
+      w[i * 3 + 2] = Math.max(w[i * 3 + 2], (S.pattern === 'cracks' ? 1 - raw : raw) * within)
     }
   }
 

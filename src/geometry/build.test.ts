@@ -100,6 +100,11 @@ describe('notches in the back edge', () => {
   })
 })
 
+it('keeps good colours from a file and ignores bad ones', () => {
+  const p = reviveDesign({ ...newDesign(), paint: { panel: '#123456', pattern: '', trim: 'url(x)', metal: { trim: true, panel: 'yes' } } }).paint
+  expect([p.panel, p.pattern, p.trim, p.metal.trim, p.metal.panel, p.symbol]).toEqual(['#123456', '', '#c9a24b', true, false, '#e9e4d6'])
+})
+
 it('opens designs saved with trim shapes that no longer exist', () => {
   const old = { ...newDesign('gravis'), version: 1 } as unknown as { upper: object; lower: object }
   const d = reviveDesign({ ...old, upper: { ...old.upper, profile: 'rope', width: 1.7 }, lower: { ...old.lower, profile: 'round' } })

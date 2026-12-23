@@ -51,9 +51,8 @@ button.link { color: var(--brass); padding: 0; text-decoration: underline }
 .pads button b { font-weight: 600 } .pads button span { font-size: 13px; color: var(--dim) }
 .pads button:hover { background: #121514 } .pads button[aria-checked=true] { border-color: var(--hot) }
 .pads img { width: 112px; height: 112px; display: block; margin: -6px 0 -2px }
-.looks { display: grid; grid-template-columns: 1fr 1fr; gap: 6px }
-.looks button { text-align: left; padding: 4px 8px 4px 3px; background: var(--raise); display: flex; align-items: center; gap: 5px } .looks img { width: 58px; height: 58px; flex: none } .looks button:hover { background: #363e3b }
-.looks b { display: block; font-weight: 600 } .looks b { color: var(--ink); font-size: 15px; line-height: 1.2 } .looks span { font-size: 13px; color: var(--dim); line-height: 1.2 }
+.looks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px } .section h4 { margin: 4px 0 7px; font-size: 14px; font-weight: 600; color: var(--dim) }
+.looks button { padding: 4px 4px 8px; background: var(--bg); display: grid; justify-items: center; align-content: start; font-size: 13px; line-height: 1.2; text-align: center } .looks img { width: 100%; aspect-ratio: 1; display: block } .looks button:hover { background: #121514 } .looks b { font-weight: 500 }
 
 .tiles { display: grid; gap: 6px }
 .tiles button { padding: 3px 3px 5px; background: var(--bg); border: 1.5px solid transparent; font-size: 13px; line-height: 1.2; color: var(--dim); min-width: 0 }

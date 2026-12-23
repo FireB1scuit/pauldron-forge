@@ -98,6 +98,15 @@ export interface Surface {
   seed: number
 }
 
+/** The areas that can be painted in the preview. */
+export type Zone = 'panel' | 'pattern' | 'trim' | 'symbol' | 'detail'
+/** Preview colours. An empty pattern colour means the surface pattern matches the panel. */
+export type Colours = Record<Zone, string> & { metal: Record<Zone, boolean> }
+export const ZONES: Zone[] = ['panel', 'pattern', 'trim', 'symbol', 'detail']
+export const colours = (c: Record<Zone, string>, metal: Zone[] = []): Colours =>
+  ({ ...c, metal: Object.fromEntries(ZONES.map((z) => [z, metal.includes(z)])) as Record<Zone, boolean> })
+export const PAINT = colours({ panel: '#2f4a73', pattern: '', trim: '#c9a24b', symbol: '#e9e4d6', detail: '#a9adad' })
+
 export interface Design {
   version: 3
   name: string
@@ -110,7 +119,11 @@ export interface Design {
   upper: UpperTrim
   lower: LowerTrim
   symbols: SymbolLayer[]
+  paint: Colours // only for the preview
 }
+
+/** Whether two designs have the same shape, whatever their name and colours. */
+export const sameShape = (a: Design, b: Design) => (Object.keys(a) as (keyof Design)[]).every((k) => k === 'name' || k === 'paint' || a[k] === b[k])
 
 export const icon = (name: string): Art => ({ kind: 'icon', name })
 
@@ -174,7 +187,7 @@ export function newSymbol(art: Art, over: Partial<SymbolLayer> = {}): SymbolLaye
 export function newDesign(pad: PadType = 'tacticus'): Design {
   return {
     version: 3, name: 'Untitled pad', pad, large: false, side: 'left', notches: true, corners: 'joined',
-    surface: { ...DEFAULT_SURFACE }, ...padDefaults(pad), symbols: [],
+    surface: { ...DEFAULT_SURFACE }, ...padDefaults(pad), symbols: [], paint: PAINT,
   }
 }
 

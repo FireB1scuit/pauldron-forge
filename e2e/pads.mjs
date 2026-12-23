@@ -9,7 +9,7 @@ p.on('pageerror', (e) => bad.push(String(e)))
 await p.goto(url); await p.waitForSelector('.canvas[data-ready=true]')
 const settle = () => p.waitForFunction(() => { const f = window.forge, s = f.built.getState(); return !s.busy && s.quality === 'fine' && s.design === f.store.getState().design })
 const c = await p.locator('.canvas').boundingBox()
-for (const [pad, look] of [['Phobos', 'Dragon scale'], ['Gravis', 'Plain trim'], ['Gravis', 'Veteran'], ['Terminator', 'Plain trim'], ['Phobos', 'Chained'], ['Tacticus', 'Machine cult']]) {
+for (const [pad, look] of [['Phobos', 'Alpha Legion'], ['Gravis', 'Ultramarines'], ['Gravis', 'Lamenters'], ['Terminator', 'Imperial Fists'], ['Phobos', 'Black Templars'], ['Tacticus', 'Howling Griffons']]) {
   await p.locator('.pads button', { hasText: pad }).click()
   await p.locator('.looks button').filter({ has: p.getByText(look, { exact: true }) }).click()
   for (const v of ['Angle', 'Side']) {

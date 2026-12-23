@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { startBuilding, useBuilt } from '../builder'
-import type { SymbolLayer } from '../design'
+import { sameShape, type SymbolLayer, type Zone } from '../design'
 import { designFromHash, keepDraft, lastDraft } from '../storage'
-import { edit, useForge, type Tab, type Zone } from '../store'
+import { edit, useForge, type Tab } from '../store'
 import { Viewer, type View } from '../viewer'
-import { LOOKS } from './looks'
+import { BLANK, CHAPTERS } from '../presets'
 import { FinishPanel, LowerPanel, PadPanel, SurfacePanel, SymbolsPanel, UpperPanel } from './panels'
 
 const TABS: [Tab, string, string][] = [
@@ -19,17 +19,17 @@ const TABS: [Tab, string, string][] = [
 const VIEWS: [View, string][] = [['angle', 'Angle'], ['front', 'Outside'], ['left', 'Side'], ['top', 'Top'], ['back', 'Inside']]
 
 export function App() {
-  const { tab, setTab, design, selected, paint, setPaint, undo, redo, notice } = useForge()
+  const { tab, setTab, design, selected, painted, setPainted, undo, redo, notice } = useForge()
   const past = useForge((s) => s.past.length), future = useForge((s) => s.future.length)
   const host = useRef<HTMLDivElement>(null), viewer = useRef<Viewer | null>(null), panel = useRef<HTMLDivElement>(null)
-  const { pad, busy, error } = useBuilt()
+  const { pad, busy, error, design: built } = useBuilt(), paint = design.paint
   const [colours, setColours] = useState(false)
 
   useEffect(() => {
     try { viewer.current = new Viewer(host.current!) }
     catch { useBuilt.setState({ error: 'This browser could not start 3D graphics. Try turning on hardware acceleration.' }); return }
     let stop = () => {}, off = false
-    ;(window as unknown as { forge: unknown }).forge = { viewer: viewer.current, store: useForge, built: useBuilt, looks: LOOKS } // for the test scripts
+    ;(window as unknown as { forge: unknown }).forge = { viewer: viewer.current, store: useForge, built: useBuilt, looks: [BLANK, ...CHAPTERS] } // for the test scripts
     void (async () => {
       try {
         const d = designFromHash() ?? (await lastDraft().catch(() => null))
@@ -40,8 +40,10 @@ export function App() {
     return () => { off = true; stop(); viewer.current?.dispose() }
   }, [])
 
-  useEffect(() => { if (pad) viewer.current?.setPad(pad, useForge.getState().paint) }, [pad])
-  useEffect(() => viewer.current?.setPaint(paint), [paint])
+  useEffect(() => { if (pad) viewer.current?.setPad(pad) }, [pad])
+  // new colours wait for the shape they belong to
+  const showing = built && !sameShape(built, design) ? built.paint : paint
+  useEffect(() => viewer.current?.setPaint(showing, painted), [showing, painted, pad])
   useEffect(() => {
     viewer.current?.setSelection(tab === 'symbols' ? design.symbols.find((s) => s.id === selected) ?? null : null)
   }, [design, selected, tab])
@@ -82,10 +84,11 @@ export function App() {
     return () => removeEventListener('keydown', key)
   }, [undo, redo])
 
+  const metal = (k: Zone) => paint.metal[k === 'pattern' && !paint.pattern ? 'panel' : k]
   const swatch = (k: Zone, name: string) => (
     <div key={k}>
-      <label><input type="color" value={paint[k]} onChange={(e) => setPaint({ [k]: e.target.value, on: true })} />{name}</label>
-      <button aria-pressed={paint.metal[k]} aria-label={`${name} metallic`} onClick={() => setPaint({ metal: { ...paint.metal, [k]: !paint.metal[k] }, on: true })}>Metallic</button>
+      <label><input type="color" value={paint[k] || paint.panel} onChange={(e) => edit.paint({ [k]: e.target.value })} />{name}</label>
+      <button aria-pressed={metal(k)} aria-label={`${name} metallic`} onClick={() => edit.paint({ metal: { ...paint.metal, [k]: !metal(k) }, [k]: paint[k] || paint.panel })}>Metallic</button>
     </div>
   )
   return (
@@ -116,9 +119,9 @@ export function App() {
         <div className="canvas" ref={host} data-ready={!busy && !!pad} />
         <div className="views" role="group" aria-label="View">{VIEWS.map(([v, n]) => <button key={v} onClick={() => viewer.current?.look(v)}>{n}</button>)}</div>
         <div className="painter">
-          <button aria-pressed={paint.on} onClick={() => setPaint({ on: !paint.on })}>Paint preview</button>
+          <button aria-pressed={painted} onClick={() => setPainted(!painted)}>Paint preview</button>
           <button aria-expanded={colours} onClick={() => setColours(!colours)}>Colours</button>
-          {colours && <div className="swatches">{swatch('panel', 'Panel')}{swatch('trim', 'Trim')}{swatch('symbol', 'Symbol')}{swatch('detail', 'Rivets')}<small>Only for looking. Prints have no colour.</small></div>}
+          {colours && <div className="swatches">{swatch('panel', 'Panel')}{design.surface.pattern !== 'smooth' && swatch('pattern', 'Pattern')}{swatch('trim', 'Trim')}{swatch('symbol', 'Symbol')}{swatch('detail', 'Rivets')}<small>Only for looking. Prints have no colour.</small></div>}
         </div>
         <p className="status" role="status">{error ? <b>{error}</b> : busy ? 'Shaping…' : pad ? `${pad.size.map((v) => v.toFixed(1)).join(' × ')} mm` : ''}</p>
         {tab === 'symbols' && selected && <p className="tip">Drag to move (Alt: no snapping). Corner dot sizes and turns.</p>}

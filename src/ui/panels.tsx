@@ -7,6 +7,7 @@ import { CHAPTER_MIN, artLabel } from '../art/library'
 import { build, useBuilt } from '../builder'
 import { MIN_WALL } from '../geometry/build'
 import { STAMP_DETAILS } from '../geometry/patterns'
+import { BLANK, CHAPTERS, ownName, type Preset } from '../presets'
 import { CRISP, chapterNames, rollArt, rollPad } from '../random'
 import { stlBytes } from '../geometry/stl'
 import { specFor } from '../geometry/surface'
@@ -14,13 +15,12 @@ import { deletePad, download, fileName, listPads, savePad, shareLink, type Saved
 import { edit, reviveDesign, useForge } from '../store'
 import { ArtPreview, Section, Segments, Slider, Tiles, Toggle } from './controls'
 import { Library } from './Library'
-import { LOOKS } from './looks'
 import { PatternThumb, TrimThumb } from './thumbs'
 
 // renders of the real models, made by e2e/thumbs.mjs
 const PICS = import.meta.glob<string>('../assets/*.webp', { eager: true, import: 'default', query: '?url' })
 const pic = (n: string) => PICS[`../assets/${n}.webp`]
-export const lookId = (name: string) => 'look-' + name.toLowerCase().replace(/ /g, '-')
+export const lookId = (name: string) => 'look-' + name.toLowerCase().replace(/'/g, '').replace(/ /g, '-')
 
 const PADS: [PadType, string, string][] = [
   ['tacticus', 'Tacticus', 'Standard power armour'], ['phobos', 'Phobos', 'Cut away at the sides'],
@@ -40,9 +40,10 @@ let keepLast = false // remembered while moving between steps
 export function PadPanel() {
   const d = useForge((s) => s.design), spec = specFor(d), [keep, setKeep] = useState(keepLast)
   const roll = async () => {
-    try { const names = await chapterNames(), f = useForge.getState(); f.load(rollPad(f.design, Math.random, names, keep && f.design.symbols.length > 0)) }
+    try { const names = await chapterNames(), f = useForge.getState(); f.load(rollPad({ ...f.design, name: ownName(f.design) }, Math.random, names, keep && f.design.symbols.length > 0)); f.setPainted(true) }
     catch { useForge.getState().say('The symbols could not be loaded. Check your connection and try again.', true) }
   }
+  const use = (p: Preset) => { const f = useForge.getState(); f.load(p.apply(f.design)); if (p !== BLANK) f.setPainted(true) }
   return <>
     <Section title="Shoulder pad">
       <div className="pads" role="radiogroup" aria-label="Pad type">{PADS.map(([k, name, note]) => (
@@ -59,13 +60,17 @@ export function PadPanel() {
     <Section title="Random">
       <button className="primary wide" onClick={() => void roll()}>Random pad</button>
       {d.symbols.length > 0 && <Toggle label="Keep my symbols" value={keep} on={(v) => { keepLast = v; setKeep(v) }} />}
-      <p className="hint">Rolls a new surface, trims and symbol for this type of pad. Undo brings back the one before.</p>
+      <p className="hint">Rolls a new surface, trims, symbol and colours for this type of pad. Undo brings back the one before.</p>
     </Section>
-    <Section title="Start from a look">
-      <p className="hint">Sets the surface and both trims. Your symbols stay.</p>
-      <div className="looks">{LOOKS.map((l) => (
-        <button key={l.name} onClick={() => useForge.getState().change((x) => l.apply(x))}><img src={pic(lookId(l.name))} alt="" /><span><b>{l.name}</b>{l.note}</span></button>
-      ))}</div>
+    <Section title="Start from a chapter">
+      <p className="hint">Sets the surface, trims, symbol and colours on this type of pad. Change anything you like afterwards.</p>
+      <button className="quiet wide" onClick={() => use(BLANK)}>Blank pad</button>
+      {[...new Set(CHAPTERS.map((c) => c.group))].map((g) => <div key={g}>
+        <h4>{g}</h4>
+        <div className="looks">{CHAPTERS.filter((c) => c.group === g).map((c) => (
+          <button key={c.name} onClick={() => use(c)}><img src={pic(lookId(c.name))} alt="" loading="lazy" /><b>{c.name}</b></button>
+        ))}</div>
+      </div>)}
     </Section>
   </>
 }

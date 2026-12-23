@@ -1,13 +1,11 @@
 import { create } from 'zustand'
 import {
-  DEFAULT_SURFACE, joins, newDesign, newSymbol, padDefaults, type Art, type Design, type LowerTrim, type PadType,
+  DEFAULT_SURFACE, PAINT, ZONES, joins, newDesign, newSymbol, padDefaults, type Art, type Colours, type Design, type LowerTrim, type PadType,
   type Surface, type SymbolLayer, type UpperTrim,
 } from './design'
 import { middleOf, specFor } from './geometry/surface'
 
 export type Tab = 'pad' | 'surface' | 'upper' | 'lower' | 'symbols' | 'finish'
-export type Zone = 'panel' | 'trim' | 'symbol' | 'detail'
-export type Paint = Record<Zone, string> & { on: boolean; metal: Record<Zone, boolean> }
 
 interface State {
   design: Design
@@ -16,7 +14,7 @@ interface State {
   live: boolean // a slider or drag is moving right now
   past: Design[]
   future: Design[]
-  paint: Paint
+  painted: boolean // the paint preview is on
   notice: { text: string; bad?: boolean } | null
   setTab: (t: Tab) => void
   select: (id: string | null) => void
@@ -26,19 +24,19 @@ interface State {
   undo: () => void
   redo: () => void
   load: (d: Design) => void
-  setPaint: (p: Partial<Paint>) => void
+  setPainted: (on: boolean) => void
   say: (text: string, bad?: boolean) => void
 }
 
-const PAINT: Paint = { on: false, panel: '#2f4a73', trim: '#c9a24b', symbol: '#e9e4d6', detail: '#a9adad', metal: { panel: false, trim: false, symbol: false, detail: false } }
-const savedPaint = (): Paint => { try { const p = JSON.parse(localStorage.getItem('forge-paint') ?? '{}'); return { ...PAINT, ...p, metal: { ...PAINT.metal, ...p.metal } } } catch { return PAINT } }
+// colours used to be kept here rather than in the design, so old designs still pick theirs up
+const stored = (): Partial<Colours> & { on?: boolean } => { try { return JSON.parse(localStorage.getItem('forge-paint') ?? '{}') ?? {} } catch { return {} } }
 
 let gestureStart: Design | null = null
 let lastPush = 0
 let noticeTimer = 0
 
 export const useForge = create<State>((set, get) => ({
-  design: newDesign(), selected: null, tab: 'pad', live: false, past: [], future: [], paint: savedPaint(), notice: null,
+  design: newDesign(), selected: null, tab: 'pad', live: false, past: [], future: [], painted: !!stored().on, notice: null,
   setTab: (tab) => set({ tab }),
   select: (selected) => set({ selected }),
   change: (f, ownStep) => {
@@ -71,7 +69,7 @@ export const useForge = create<State>((set, get) => ({
     set({ design: future[0], past: [...past, design], future: future.slice(1) })
   },
   load: (d) => { lastPush = 0; set({ past: [...get().past.slice(-79), get().design], future: [], design: d, selected: null }) },
-  setPaint: (p) => { const paint = { ...get().paint, ...p }; localStorage.setItem('forge-paint', JSON.stringify(paint)); set({ paint }) },
+  setPainted: (on) => { try { localStorage.setItem('forge-paint', JSON.stringify({ ...stored(), on })) } catch { /* private window */ } set({ painted: on }) },
   say: (text, bad) => { clearTimeout(noticeTimer); set({ notice: { text, bad } }); noticeTimer = window.setTimeout(() => set({ notice: null }), bad ? 7000 : 3500) },
 }))
 
@@ -80,6 +78,10 @@ export const edit = {
   surface: (p: Partial<Surface>) => change((d) => ({ ...d, surface: { ...d.surface, ...p } })),
   upper: (p: Partial<UpperTrim>) => change((d) => ({ ...d, upper: { ...d.upper, ...p } })),
   lower: (p: Partial<LowerTrim>) => change((d) => ({ ...d, lower: { ...d.lower, ...p } })),
+  paint: (p: Partial<Colours>) => {
+    change((d) => ({ ...d, paint: { ...d.paint, ...p } }))
+    useForge.getState().setPainted(true)
+  },
   design: (p: Partial<Design>) => change((d) => ({ ...d, ...p })),
   /** Swap the pad but keep the look: only sizes tied to the pad itself change. */
   pad: (pad: PadType) => change((d) => {
@@ -115,6 +117,15 @@ export const edit = {
   }),
 }
 
+function revivePaint(p: Partial<Colours>): Colours {
+  const out: Colours = { ...PAINT, metal: { ...PAINT.metal } }
+  for (const z of ZONES) {
+    if (typeof p[z] === 'string' && (/^#[0-9a-f]{6}$/i.test(p[z]) || (z === 'pattern' && !p[z]))) out[z] = p[z]
+    out.metal[z] = p.metal?.[z] === true
+  }
+  return out
+}
+
 /** Accept a design from a file or link, filling in anything missing. */
 export function reviveDesign(raw: unknown): Design {
   const r = raw as Partial<Design> | null
@@ -146,6 +157,7 @@ export function reviveDesign(raw: unknown): Design {
     name: typeof r.name === 'string' ? r.name.slice(0, 80) : base.name,
     large, notches: r.notches !== false, corners, side: r.side === 'right' ? 'right' : 'left',
     surface: fill(DEFAULT_SURFACE, r.surface), upper, lower,
+    paint: revivePaint(r.paint ?? stored()),
     symbols: (Array.isArray(r.symbols) ? r.symbols : []).filter((s) => s?.art?.kind).slice(0, 40).map((s) => {
       const def = newSymbol(s.art)
       return { ...fill(def, s), id: def.id }
