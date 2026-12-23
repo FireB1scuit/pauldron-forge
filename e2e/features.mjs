@@ -83,6 +83,19 @@ await click('Outside'); await p.waitForTimeout(700)
   await p.keyboard.down('Alt'); await p.mouse.move(hx + 10, hy + 9); q = (await design()).symbols[0]; ok('Alt lets it sit just off the middle', q.x !== 0 && q.y !== mid.y); await p.keyboard.up('Alt')
   await p.mouse.move(hx + 60, hy + 40); await p.mouse.up(); await settle(); ok('lines go when let go', (await lines()).every((v) => v === false))
   await click('Centre'); await settle(); q = (await design()).symbols[0]; ok('Centre button', q.x === 0 && q.y === mid.y, `${q.x}, ${q.y}`)
+  // the corner dot, then the sliders
+  const dot = await p.evaluate(() => { const v = window.forge.viewer, a = v.handle.position.clone().project(v.camera); return [a.x, a.y] }), dx = box.x + (dot[0] + 1) / 2 * box.width, dy = box.y + (1 - dot[1]) / 2 * box.height
+  await p.mouse.move(dx, dy); await p.mouse.down(); await p.mouse.move(dx - 40, dy + 70, { steps: 5 }); await p.waitForTimeout(150); q = (await design()).symbols[0]
+  ok('middle lines show while sizing and turning', (await lines()).every((v) => v === 3.5) && q.size !== mid.size && q.rotation !== mid.rotation, `${q.size} mm, ${q.rotation}°`); await shot('turning')
+  await p.mouse.up(); await settle(); ok('and go afterwards', (await lines()).every((v) => v === false))
+  for (const [name, want] of [['Turn', true], ['Size', true], ['Softness', false]]) {
+    const r = await p.getByRole('slider', { name, exact: true }).first(); await r.scrollIntoViewIfNeeded(); const k = await r.boundingBox()
+    await p.mouse.move(k.x + k.width * 0.5, k.y + k.height / 2); await p.mouse.down(); await p.mouse.move(k.x + k.width * 0.62, k.y + k.height / 2, { steps: 4 }); await p.waitForTimeout(150)
+    ok(`${name} slider ${want ? 'shows them' : 'does not'}`, (await lines()).every((v) => !!v === want), String(await lines())); await p.mouse.up(); await settle()
+    ok('none left over', (await lines()).every((v) => v === false))
+  }
+  while (JSON.stringify((await design()).symbols[0]) !== JSON.stringify({ ...mid })) { await click('Undo'); await p.waitForTimeout(20) }
+  await settle()
 }
 const c = await p.locator('.canvas').boundingBox(), mx = c.x + c.width / 2, my = c.y + c.height / 2
 await p.mouse.move(mx, my); await p.mouse.down(); await p.mouse.move(mx + 50, my - 60, { steps: 6 }); await p.mouse.up(); await settle()

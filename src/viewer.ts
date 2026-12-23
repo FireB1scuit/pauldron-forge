@@ -218,13 +218,15 @@ export class Viewer {
     })
   }
 
-  /** A middle line brightens while the symbol sits on it. */
-  private lightGuides(on: [boolean, boolean]) {
+  /** Show the middle lines for a symbol being moved, sized or turned. A line brightens while the symbol sits on it. */
+  guide(s: Pick<SymbolLayer, 'x' | 'y'>) {
+    const middle = middleOf(useForge.getState().design), on = [s.x === 0, s.y === middle]
+    if (!this.guides.some((g) => g.visible)) this.showGuides(middle)
     this.guides.forEach((g, i) => { g.material.linewidth = on[i] ? 3.5 : 1.5; g.material.opacity = on[i] ? 1 : 0.75 })
     this.dirty = true
   }
 
-  private hideGuides() {
+  hideGuides() {
     this.guides.forEach((g) => { g.visible = false })
     this.dirty = true
   }
@@ -274,14 +276,14 @@ export class Viewer {
         const surf = surfaceFor(st.design), frame = surf.walk(surf.centre, sel.x, sel.y), h = hit(e)
         const [a, b] = h ? localCoords(frame, h.f.p, h.f.n) : [sel.size / 2, sel.size / 2]
         grab = { id: sel.id, mode: 'turn', dx: 0, dy: 0, frame, size0: sel.size, r0: Math.max(0.3, Math.hypot(a, b)), a0: Math.atan2(b, a), rot0: sel.rotation, middle: 0 }
+        this.guide(sel)
       } else {
         const k = pick(e)
         if (!k) { if (st.selected) st.select(null); return }
         const [x, y] = localCoords(k.h.surf.centre, k.h.f.p, k.h.f.n)
         const middle = middleOf(st.design)
         grab = { id: k.s.id, mode: 'move', dx: k.s.x - x, dy: k.s.y - y, frame: k.fr, size0: 0, r0: 0, a0: 0, rot0: 0, middle }
-        this.showGuides(middle)
-        this.lightGuides([k.s.x === 0, k.s.y === middle])
+        this.guide(k.s)
         st.select(k.s.id); st.setTab('symbols')
       }
       e.stopImmediatePropagation()
@@ -301,7 +303,7 @@ export class Viewer {
           if (Math.abs(y - grab.middle) < SNAP) y = grab.middle
         }
         x = round(x); y = round(y)
-        this.lightGuides([x === 0, y === grab.middle])
+        this.guide({ x, y })
         edit.symbol(grab.id, { x, y })
       } else {
         const [a, b] = localCoords(grab.frame, h.f.p, h.f.n)

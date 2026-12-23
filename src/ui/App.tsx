@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { startBuilding, useBuilt } from '../builder'
+import type { SymbolLayer } from '../design'
 import { designFromHash, keepDraft, lastDraft } from '../storage'
 import { edit, useForge, type Tab, type Zone } from '../store'
 import { Viewer, type View } from '../viewer'
@@ -44,6 +45,15 @@ export function App() {
   useEffect(() => {
     viewer.current?.setSelection(tab === 'symbols' ? design.symbols.find((s) => s.id === selected) ?? null : null)
   }, [design, selected, tab])
+  // the sliders that move, size or turn a symbol bring up the middle lines too
+  const live = useForge((s) => s.live), held = useRef<SymbolLayer | null>(null)
+  useEffect(() => {
+    if (!live) { held.current = null; viewer.current?.hideGuides(); return }
+    const s = tab === 'symbols' && design.symbols.find((x) => x.id === selected)
+    if (!s) return
+    const was = (held.current ??= s)
+    if ((['x', 'y', 'size', 'rotation', 'stretch'] as const).some((k) => s[k] !== was[k])) viewer.current?.guide(s)
+  }, [design, live, selected, tab])
   useEffect(() => { const t = setTimeout(() => void keepDraft(design).catch(() => {}), 150); return () => clearTimeout(t) }, [design])
   useEffect(() => {
     const flush = () => void keepDraft(useForge.getState().design).catch(() => {})
