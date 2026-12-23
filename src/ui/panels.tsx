@@ -203,11 +203,11 @@ export function SymbolsPanel() {
   const [adding, setAdding] = useState(false), [swapping, setSwapping] = useState(false)
   const s = d.symbols.find((x) => x.id === sel), wall = specFor(d).wall - MIN_WALL
   const set = (p: Parameters<typeof edit.symbol>[1]) => s && edit.symbol(s.id, p)
-  const swap = (art: Art): Partial<SymbolLayer> => s ? { art, relief: s.relief === 'depth' ? 'bevel' : s.relief, ...(art.kind === 'chapter' ? { soft: Math.min(s.soft, CRISP) } : {}) } : {}
+  const swap = (art: Art): Partial<SymbolLayer> => s ? { art, relief: s.relief === 'depth' ? 'flat' : s.relief, ...(art.kind === 'chapter' ? { soft: Math.min(s.soft, CRISP) } : {}) } : {}
   const roll = async () => {
     try {
       const art = rollArt(Math.random, await chapterNames(), s?.art)
-      if (s) useForge.getState().change((x) => ({ ...x, symbols: x.symbols.map((y) => (y.id === s.id ? { ...y, ...swap(art) } : y)) }), true)
+      if (s) useForge.getState().change((x) => ({ ...x, symbols: x.symbols.map((y) => (y.id === s.id ? { ...y, ...swap(art), relief: 'flat' } : y)) }), true)
       else edit.addSymbol(art, art.kind === 'chapter' ? { soft: CRISP } : {})
     } catch { useForge.getState().say('The symbols could not be loaded. Check your connection and try again.', true) }
   }
@@ -231,7 +231,7 @@ export function SymbolsPanel() {
           {d.symbols.length > 1 && <><button className="quiet" onClick={() => edit.moveSymbol(s.id, 1)}>Forward</button><button className="quiet" onClick={() => edit.moveSymbol(s.id, -1)}>Back</button></>}</div>
         {s.art.kind === 'text' && <label className="textfield">Text<input value={s.art.text} maxLength={16} onChange={(e) => s.art.kind === 'text' && set({ art: { ...s.art, text: e.target.value } })} /></label>}
         {s.art.kind === 'image' && <>
-          <Toggle label="Use shading as sculpted depth" value={s.art.depth} hint="For greyscale height pictures: bright is high." on={(depth) => s.art.kind === 'image' && set({ art: { ...s.art, depth }, relief: depth ? 'depth' : 'bevel' })} />
+          <Toggle label="Use shading as sculpted depth" value={s.art.depth} hint="For greyscale height pictures: bright is high." on={(depth) => s.art.kind === 'image' && set({ art: { ...s.art, depth }, relief: depth ? 'depth' : 'flat' })} />
           <Toggle label="Swap light and dark" value={s.art.invert} on={(invert) => s.art.kind === 'image' && set({ art: { ...s.art, invert } })} />
           {!s.art.depth && <Slider label="Darkness cut-off" value={Math.round(s.art.threshold * 100)} min={5} max={95} step={5} unit="%" on={(v) => s.art.kind === 'image' && set({ art: { ...s.art, threshold: v / 100 } })} />}
         </>}

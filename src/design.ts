@@ -179,7 +179,7 @@ export const newId = () => `s${Date.now().toString(36)}${(counter++).toString(36
 export function newSymbol(art: Art, over: Partial<SymbolLayer> = {}): SymbolLayer {
   return {
     id: newId(), art, x: 0, y: 0, size: 5.4, stretch: 1, rotation: 0, flip: false,
-    relief: 'bevel', height: 0.35, soft: 0.35, weight: 0, gap: 0.25,
+    relief: 'flat', height: 0.35, soft: 0.35, weight: 0, gap: 0.25,
     plate: 'none', plateSize: 1.25, plateHeight: 0.2, hidden: false, ...over,
   }
 }

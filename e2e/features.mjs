@@ -54,7 +54,7 @@ const pngAdd = await volume() - blank; ok(`PNG on ${name} gives the same shape`,
 // random symbols and pads, and metallic paint
 const before = (await design()).symbols[0]
 await click('Random symbol'); await settle(); let r1 = (await design()).symbols
-ok('random swaps the selected symbol in place', r1.length === 1 && r1[0].id === before.id && r1[0].size === before.size && ['chapter', 'mark'].includes(r1[0].art.kind), r1[0].art.name); await shot('randomsymbol')
+ok('random swaps the selected symbol in place', r1.length === 1 && r1[0].id === before.id && r1[0].size === before.size && r1[0].relief === 'flat' && ['chapter', 'mark'].includes(r1[0].art.kind), r1[0].art.name); await shot('randomsymbol')
 await click('Random symbol'); await settle(); const r2 = (await design()).symbols[0].art.name
 await click('Undo'); await settle(); ok('each roll undoes on its own', (await design()).symbols[0].art.name === r1[0].art.name && r2 !== r1[0].art.name)
 await click('Undo'); await settle(); ok('back to the picture', (await design()).symbols[0].art.kind === 'image')
@@ -104,6 +104,7 @@ await click('Outside'); await p.waitForTimeout(700)
   await p.mouse.move(dx, dy); await p.mouse.down(); await p.mouse.move(dx - 40, dy + 70, { steps: 5 }); await p.waitForTimeout(150); q = (await design()).symbols[0]
   ok('middle lines show while sizing and turning', (await lines()).every((v) => v === 3.5) && q.size !== mid.size && q.rotation !== mid.rotation, `${q.size} mm, ${q.rotation}°`); await shot('turning')
   await p.mouse.up(); await settle(); ok('and go afterwards', (await lines()).every((v) => v === false))
+  await p.getByRole('radio', { name: 'Bevelled', exact: true }).click(); await settle()
   for (const [name, want] of [['Turn', true], ['Size', true], ['Softness', false]]) {
     const r = await p.getByRole('slider', { name, exact: true }).first(); await r.scrollIntoViewIfNeeded(); const k = await r.boundingBox()
     await p.mouse.move(k.x + k.width * 0.5, k.y + k.height / 2); await p.mouse.down(); await p.mouse.move(k.x + k.width * 0.62, k.y + k.height / 2, { steps: 4 }); await p.waitForTimeout(150)
