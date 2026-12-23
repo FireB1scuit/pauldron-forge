@@ -103,5 +103,7 @@ describe('notches in the back edge', () => {
 it('opens designs saved with trim shapes that no longer exist', () => {
   const old = { ...newDesign('gravis'), version: 1 } as unknown as { upper: object; lower: object }
   const d = reviveDesign({ ...old, upper: { ...old.upper, profile: 'rope', width: 1.7 }, lower: { ...old.lower, profile: 'round' } })
-  expect([d.version, d.upper.profile, d.upper.width, d.lower.profile, d.notches]).toEqual([2, 'double', 0.7, 'bevel', true])
+  const corners = (c: string, upper: string, version = 2) => reviveDesign({ ...newDesign(), version, corners: c, upper: { profile: upper }, lower: { profile: 'flat' } }).corners
+  expect([corners('lower', 'flat'), corners('upper', 'flat'), corners('upper', 'bevel'), corners('upper', 'flat', 3), corners('lower', 'flat', 3)]).toEqual(['joined', 'joined', 'upper', 'upper', 'lower'])
+  expect([d.version, d.upper.profile, d.upper.width, d.lower.profile, d.notches]).toEqual([3, 'double', 0.7, 'bevel', true])
 })

@@ -2,7 +2,7 @@
 // nothing can float or drift; the hollow, gluing face and cut-outs are then
 // taken from the plain measured shape, so the fit never changes.
 import type { ManifoldToplevel, Manifold } from 'manifold-3d'
-import { artKey, isChain, type Art, type Design, type SymbolLayer, type Trim } from '../design'
+import { artKey, isChain, joins, type Art, type Design, type SymbolLayer, type Trim } from '../design'
 import {
   CUT_CURVE, HINGE, clamp, localCoords, surfaceFor,
   type Frame, type Grid, type PadSurface, type V3,
@@ -92,10 +92,12 @@ class TrimMap {
   off: number
   upper: Path; lower: Path
   // stretches that decoration and shaped edges may use
-  runsU: Run[]; runsL: Run[]; edgeU: Run[]; edgeL: Run[]
+  runsU: Run[]; runsL: Run[]; bandL: Run[]; edgeU: Run[]; edgeL: Run[]
   cut: Run
   /** The upper trim runs right down through the corners, and the lower one stops at it. */
   upperOwns: boolean
+  /** The two trims meet on a diagonal from the pad's corner to the panel's. */
+  joined: boolean
   private stepSide: number
   constructor(readonly d: Design, readonly surf: PadSurface) {
     const { upper: U, lower: L } = d
@@ -105,6 +107,7 @@ class TrimMap {
     this.wl = this.hasL ? L.width : 0
     this.off = surf.spec.step?.depth ?? 0
     this.upperOwns = this.hasU && d.corners === 'upper'
+    this.joined = d.corners === 'joined' && joins(U, L)
     this.stepSide = d.side === 'left' ? 1 : -1
     this.upper = this.upperPath()
     this.lower = this.lowerPath()
@@ -116,6 +119,8 @@ class TrimMap {
     this.runsU = U.crest > 0 ? without([0, tu], this.cut[0] - foot, this.cut[1] + foot) : [[0, tu]]
     const plate = L.plate ? L.plateWidth / 2 + 0.15 : -1
     this.runsL = L.plate ? without([0, tl], tl / 2 - plate, tl / 2 + plate) : [[0, tl]]
+    // a running pattern can't turn a joined corner whole, so it stops short of it
+    this.bandL = this.joined ? this.runsL.map(([a, b]): Run => [Math.max(a, this.wu), Math.min(b, tl - this.wu)]).filter(([a, b]) => b > a) : this.runsL
     // shaped inner edges stop where the other trim's own edge begins
     const du = (this.hasU && !this.upperOwns ? this.wu : 0) + (this.hasU && this.shaped(U) ? U.edgeDepth : 0)
     const dl = (this.upperOwns ? this.wl : 0) + (this.hasL && this.shaped(L) ? L.edgeDepth : 0)
@@ -271,7 +276,7 @@ export function computeHeights(d: Design, surf: PadSurface, g: Grid, fields: Fie
   // everything that repeats is spread so that only whole pieces are used, and none crosses the end of its stretch
   const inside = (r: Run[]) => r.map(([a, b]): Run => [a + 0.06, b - 0.06])
   const detU = fitRuns(inside(map.runsU), detailPeriod(U.detail, U.detailSize), pieceOf(U.detail, map.wu))
-  const detL = fitRuns(inside(map.runsL), detailPeriod(L.detail, L.detailSize), pieceOf(L.detail, map.wl))
+  const detL = fitRuns(inside(map.bandL), detailPeriod(L.detail, L.detailSize), pieceOf(L.detail, map.wl))
   const edgU = fitRuns(map.edgeU, U.edgeSize, pieceOf('edge', 0)), edgL = fitRuns(map.edgeL, L.edgeSize, pieceOf('edge', 0))
   const linkU = fitRuns(inside(map.runsU), chainPeriod(map.wu || 1), pieceOf('chain', 0)), linkL = fitRuns(inside(map.runsL), chainPeriod(map.wl || 1), pieceOf('chain', 0))
   const detail = (t: Trim, fits: typeof detU, s: number, y: number, w: number) => {
@@ -290,8 +295,14 @@ export function computeHeights(d: Design, surf: PadSurface, g: Grid, fields: Fie
     const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2]
     if (y < -0.4 || z < -2.4) continue
     const du = map.upperDist(y, z)
-    let hu = 0, cu = 0, hl = 0, cl = 0, detu = 0, detl = 0
+    let hu = 0, cu = 0, hl = 0, cl = 0, lip = 0, detu = 0, detl = 0
     let lim = map.wu, limL = map.wl
+    let tallU = U.height, tallL = L.height
+    const turn = map.joined ? z / map.wl - du / map.wu : 0 // above 0 on the upper trim's side of the diagonal
+    if (map.joined && tallU !== tallL) { // trims of different heights ease into each other
+      const k = clamp((turn + 1) / 2, 0, 1)
+      tallU = tallL = tallL + (tallU - tallL) * k * k * (3 - 2 * k)
+    }
     const start = map.off ? cov(y - map.off + e / 2, e) : 1 // both trims begin at the strip's outer edge
     const nearU = start > 0 && du < lim + reachU, needS = nearU && (runU || chainU || shapedU || U.crest > 0)
     const su = needS ? project(map.upper, x, y, z) : 0
@@ -302,7 +313,7 @@ export function computeHeights(d: Design, surf: PadSurface, g: Grid, fields: Fie
         if (z > dome.h * 0.6) lim = Math.max(lim, map.wu + Math.min(1, cov(bx - Math.abs(x), e)))
       }
       cu = cov(lim - du, e) * start
-      hu = U.height * (chainU ? chain(linkU, su, du - map.wu / 2, map.wu) : profileAt(U.profile, du / lim, map.wu, e))
+      hu = tallU * (chainU ? chain(linkU, su, du - map.wu / 2, map.wu) : profileAt(U.profile, du / lim, map.wu, e))
       if (runU && cu > 0) {
         detu = detail(U, detU, su, du - map.wu / 2, map.wu)
         hu += U.detailHeight * detu
@@ -316,8 +327,8 @@ export function computeHeights(d: Design, surf: PadSurface, g: Grid, fields: Fie
         limL = Math.max(limL, map.wl + L.plateRise * cov(inX, e))
       }
       cl = cov(limL - z, e) * start
-      hl = L.height * (chainL ? chain(linkL, sl, z - map.wl / 2, map.wl) : profileAt(L.profile, z / limL, map.wl, e))
-      if (L.flare > 0) hl += L.flare * Math.pow(clamp(1 - z / map.wl, 0, 1), 1.6)
+      hl = tallL * (chainL ? chain(linkL, sl, z - map.wl / 2, map.wl) : profileAt(L.profile, z / limL, map.wl, e))
+      if (L.flare > 0) lip = L.flare * Math.pow(clamp(1 - z / map.wl, 0, 1), 1.6)
       if (runL && cl > 0 && z > 0) {
         detl = detail(L, detL, sl, z - map.wl / 2, map.wl)
         hl += L.detailHeight * detl
@@ -328,9 +339,10 @@ export function computeHeights(d: Design, surf: PadSurface, g: Grid, fields: Fie
       const c = cov(b, e)
       if (c > 0) { hl = Math.max(hl, L.plateHeight + (map.hasL ? L.height : 0)) * c + hl * (1 - c); cl = Math.max(cl, c) }
     }
-    // one trim owns the whole corner and the other stops at it, so they never overlap
-    const mu = map.upperOwns ? cu : cu * (1 - cl), ml = map.upperOwns ? cl * (1 - cu) : cl
-    let v = hu * mu + hl * ml
+    // one trim owns the whole corner and the other stops at it, or they share it along the diagonal
+    const half = map.joined ? cov((turn * map.wu * map.wl) / Math.hypot(map.wu, map.wl), e) : +map.upperOwns
+    const mu = cu * (1 - cl * (1 - half)), ml = cl * (1 - cu * half)
+    let v = hu * mu + hl * ml + lip * (map.joined ? cl : ml)
     const det = detu * mu + detl * ml
     const tw = Math.max(cu, cl)
     h[i] = v

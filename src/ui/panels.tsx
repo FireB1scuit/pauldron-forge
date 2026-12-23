@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  detailDefaults, isChain, newDesign, padDefaults, patternDefaults, type Art, type Detail, type EdgeCut, type LowerTrim, type PadType, type Pattern, type PlateShape,
+  detailDefaults, isChain, joins, newDesign, padDefaults, patternDefaults, type Art, type Detail, type EdgeCut, type LowerTrim, type PadType, type Pattern, type PlateShape,
   type Profile, type Relief, type SymbolLayer, type Trim, type UpperTrim,
 } from '../design'
 import { CHAPTER_MIN, artLabel } from '../art/library'
@@ -124,7 +124,10 @@ function TrimBody({ t, set, which }: { t: Trim; set: (p: Partial<Trim>) => void;
         <Slider label="Height" value={t.height} min={0.1} max={1.2} on={(height) => set({ height })} />
       </>}
       {t.profile === 'none' && <p className="hint">The pad is bare here. Pick a shape to add a trim, then decorate it.</p>}
-      {both && <Segments label="Corners belong to" value={d.corners} options={[['lower', 'Lower trim'], ['upper', 'Upper trim']]} on={(corners) => edit.design({ corners })} />}
+      {both && (joins(d.upper, d.lower)
+        ? <Segments label="Corners" value={d.corners} options={[['joined', 'Joined'], ['lower', 'Lower trim'], ['upper', 'Upper trim']]} on={(corners) => edit.design({ corners })} />
+        : <><Segments label="Corners" value={d.corners === 'upper' ? 'upper' : 'joined'} options={[['joined', 'Lower trim'], ['upper', 'Upper trim']]} on={(corners) => edit.design({ corners })} />
+          <p className="hint">Give both trims the same shape to join them on a diagonal.</p></>)}
     </Section>
     {t.profile !== 'none' && !isChain(t.profile) && <>
       <Section title="Decoration">

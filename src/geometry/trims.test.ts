@@ -47,6 +47,27 @@ describe('corners belong to one trim', () => {
   })
 })
 
+describe('matching trims join on the diagonal', () => {
+  it.each(ALL)('%s', (_, pad, large) => {
+    const d: Design = { ...newDesign(pad), large }, surf = surfaceFor(d), g = surf.grid(680, 440), from = surf.spec.step?.depth ?? 0
+    for (const t of [{ profile: 'flat', height: 0.4 }, { profile: 'channel', height: 0.4 }] as const) {
+      const w = 1, { h } = computeHeights({ ...d, upper: { ...d.upper, ...t, width: w }, lower: { ...d.lower, ...t, width: w } }, surf, g, () => disc)
+      let seen = 0
+      for (let i = 0; i < h.length; i++) {
+        const y = g.pos[i * 3 + 1] - from, z = g.pos[i * 3 + 2]
+        if (pad === 'phobos' || z < 0.12 || y < 0.12 || z > w - 0.15 || y > w - 0.15) continue
+        seen++
+        // the corner is as deep in as its nearest outer edge, whichever trim that belongs to
+        const m = Math.min(y, z)
+        if (t.profile === 'flat') expect(h[i]).toBeCloseTo(0.4, 2)
+        else if (m > 0.34 && m < 0.66) expect(h[i]).toBeLessThan(0.2)
+        else if (m < 0.1) expect(h[i]).toBeGreaterThan(0.3)
+      }
+      if (pad !== 'phobos') expect(seen).toBeGreaterThan(50)
+    }
+  })
+})
+
 describe('pieces on a trim stay whole', () => {
   it.each(ALL)('%s: separate pieces never reach an edge', (_, pad, large) => {
     for (const extra of [false, true]) {

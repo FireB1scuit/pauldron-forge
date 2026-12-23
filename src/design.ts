@@ -42,6 +42,9 @@ export type Detail =
 /** Chain sits straight on the pad with no band under it, so nothing else can decorate it. */
 export const isChain = (p: Profile) => p === 'chain'
 
+/** Two trims of the same shape can meet on a diagonal, like a picture frame. Otherwise 'joined' leaves the corner to the lower one. */
+export const joins = (upper: { profile: Profile }, lower: { profile: Profile }) => upper.profile === lower.profile && upper.profile !== 'none' && !isChain(upper.profile)
+
 export interface Trim {
   profile: Profile
   width: number
@@ -96,13 +99,13 @@ export interface Surface {
 }
 
 export interface Design {
-  version: 2
+  version: 3
   name: string
   pad: PadType
   large: boolean // terminator only: the bigger Leviathan-box size
   side: 'left' | 'right'
   notches: boolean // the shallow slots in the pad's back edge
-  corners: 'lower' | 'upper' // which trim owns the corners where the two meet
+  corners: 'joined' | 'lower' | 'upper' // how the two trims meet: see joins() for when they can be joined
   surface: Surface
   upper: UpperTrim
   lower: LowerTrim
@@ -170,7 +173,7 @@ export function newSymbol(art: Art, over: Partial<SymbolLayer> = {}): SymbolLaye
 
 export function newDesign(pad: PadType = 'tacticus'): Design {
   return {
-    version: 2, name: 'Untitled pad', pad, large: false, side: 'left', notches: true, corners: 'lower',
+    version: 3, name: 'Untitled pad', pad, large: false, side: 'left', notches: true, corners: 'joined',
     surface: { ...DEFAULT_SURFACE }, ...padDefaults(pad), symbols: [],
   }
 }

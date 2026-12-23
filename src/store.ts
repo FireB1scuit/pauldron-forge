@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import {
-  DEFAULT_SURFACE, newDesign, newSymbol, padDefaults, type Art, type Design, type LowerTrim, type PadType,
+  DEFAULT_SURFACE, joins, newDesign, newSymbol, padDefaults, type Art, type Design, type LowerTrim, type PadType,
   type Surface, type SymbolLayer, type UpperTrim,
 } from './design'
 import { specFor } from './geometry/surface'
@@ -138,10 +138,12 @@ export function reviveDesign(raw: unknown): Design {
   // the upper trim's width used to include the bare rim beside the clearance step
   const step = specFor({ pad: base.pad, large }).step
   if (((r.version as number) ?? 1) < 2 && step) upper.width = Math.max(0.7, Math.round((upper.width - step.depth) * 100) / 100)
+  // joined corners are newer: matching trims get them, and a choice made for unlike trims stays
+  const was = r.corners as string, corners: Design['corners'] = ((r.version as number) ?? 1) < 3 && (was !== 'upper' || joins(upper, lower)) ? 'joined' : was === 'upper' || was === 'lower' ? was : 'joined'
   return {
-    version: 2, pad: base.pad,
+    version: 3, pad: base.pad,
     name: typeof r.name === 'string' ? r.name.slice(0, 80) : base.name,
-    large, notches: r.notches !== false, corners: r.corners === 'upper' ? 'upper' : 'lower', side: r.side === 'right' ? 'right' : 'left',
+    large, notches: r.notches !== false, corners, side: r.side === 'right' ? 'right' : 'left',
     surface: fill(DEFAULT_SURFACE, r.surface), upper, lower,
     symbols: (Array.isArray(r.symbols) ? r.symbols : []).filter((s) => s?.art?.kind).slice(0, 40).map((s) => {
       const def = newSymbol(s.art)

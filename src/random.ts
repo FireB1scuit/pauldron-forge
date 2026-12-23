@@ -57,10 +57,10 @@ export function rollArt(r: Rng, chapters: string[], not?: Art): Art {
 export function rollPad(d: Design, r: Rng, chapters: string[], keepSymbols = false): Design {
   const base = padDefaults(d.pad), busy = r() < 0.45, pattern = weigh(r, busy ? BUSY : CALM), worn = r() < 0.15
   const upper = rollTrim(r, base.upper), style = r()
-  // matching trims look best, so most pads get a pair that at least shares its shape
+  // matching trims look best, and share their corners, so only a chain breaks the pair
   const lower = style < 0.55 ? { ...base.lower, ...shared(upper) }
     : style < 0.8 ? { ...rollTrim(r, base.lower), profile: upper.profile, height: upper.height, edge: upper.edge }
-      : style < 0.9 ? { ...base.lower, profile: 'chain' as const, width: 1.2, height: 0.5 } : rollTrim(r, base.lower)
+      : style < 0.9 ? { ...base.lower, profile: 'chain' as const, width: 1.2, height: 0.5 } : { ...rollTrim(r, base.lower), profile: upper.profile }
   if (r() < 0.18) upper.crest = between(r, 0.7, 1.3)
   else if (r() < 0.12) upper.block = true
   if (!isChain(lower.profile) && r() < 0.15) lower.flare = between(r, 0.3, 0.7)
@@ -75,7 +75,7 @@ export function rollPad(d: Design, r: Rng, chapters: string[], keepSymbols = fal
       ...DEFAULT_SURFACE, pattern, ...patternDefaults(pattern), seed: 1 + Math.floor(r() * 9999),
       ...(worn ? { scratches: Math.round(between(r, 8, 24)), dents: Math.round(between(r, 2, 6)), bullets: Math.round(between(r, 0, 3)), chips: Math.round(between(r, 4, 14)), wearDepth: 0.17 } : {}),
     },
-    upper, lower,
+    upper, lower, corners: 'joined',
     symbols: keepSymbols ? d.symbols : [newSymbol(art, {
       // high enough to clear the lower trim
       y: 0.5, size: plate !== 'none' ? 4 : crowded ? 4.4 : 4.8, soft: art.kind === 'chapter' ? CRISP : 0.35, plate, plateSize: 1.2,
