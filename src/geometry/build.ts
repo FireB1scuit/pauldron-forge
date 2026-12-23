@@ -13,10 +13,10 @@ import {
 import { ART_PX, MASK_N, reliefAt, sample, type ArtField } from './relief'
 
 export type Quality = 'draft' | 'fine' | 'print'
-const GRID: Record<Quality, [number, number]> = { draft: [270, 170], fine: [560, 360], print: [840, 540] }
+const GRID: Record<Quality, [number, number]> = { draft: [270, 170], fine: [680, 440], print: [900, 580] }
 
 /** Thinnest wall any carving may leave behind. */
-const MIN_WALL = 0.4
+export const MIN_WALL = 0.4
 
 export type Fields = (a: Art) => ArtField | undefined
 
@@ -206,7 +206,7 @@ export function computeHeights(d: Design, surf: PadSurface, g: Grid, fields: Fie
   const h = new Float32Array(N), w = new Float32Array(N * 3)
   const warnings: string[] = []
   const map = new TrimMap(d, surf)
-  const e = meshStep(g) * 2 // edge softness: every wall is a clean two-cell ramp
+  const e = meshStep(g) * 2.2 // edge softness: every wall is a clean ramp just over two cells wide
   const placed = placeSymbols(d, surf, fields)
   const { upper: U, lower: L, surface: S } = d
   const { dome, spec } = { dome: surf.spec.dome, spec: surf.spec }
@@ -542,6 +542,7 @@ function lump(M: ManifoldToplevel, g: Grid, h: Float32Array | number, w?: Float3
     for (let c = 0; c < 3; c++) verts[i * st + c] = pos[i * 3 + c] + k * nrm[i * 3 + c]
     if (w) for (let c = 0; c < 3; c++) verts[i * st + 6 + c] = w[i * 3 + c]
   }
+  if (w) skinNormals(verts, g)
   for (let c = 0; c < 3; c++) verts[N * st + c] = HINGE[c]
   const tris = new Uint32Array(((nu - 1) * (nv - 1) * 2 + 2 * (nu - 1 + nv - 1)) * 3)
   let k = 0
@@ -563,6 +564,21 @@ function lump(M: ManifoldToplevel, g: Grid, h: Float32Array | number, w?: Float3
     m = new M.Manifold(new M.Mesh({ numProp: st, vertProperties: verts, triVerts: tris }))
   }
   return m
+}
+
+/** Smooth shading normals, taken across the sculpted grid itself. */
+function skinNormals(v: Float32Array, g: Grid) {
+  const { nu, nv } = g
+  for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
+    const o = (j * nu + i) * STRIDE
+    const l = (j * nu + Math.max(0, i - 1)) * STRIDE, r = (j * nu + Math.min(nu - 1, i + 1)) * STRIDE
+    const d = (Math.max(0, j - 1) * nu + i) * STRIDE, u = (Math.min(nv - 1, j + 1) * nu + i) * STRIDE
+    const ax = v[r] - v[l], ay = v[r + 1] - v[l + 1], az = v[r + 2] - v[l + 2]
+    const bx = v[u] - v[d], by = v[u + 1] - v[d + 1], bz = v[u + 2] - v[d + 2]
+    let x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx
+    const n = j * nu + i, s = (x * g.nrm[n * 3] + y * g.nrm[n * 3 + 1] + z * g.nrm[n * 3 + 2] < 0 ? -1 : 1) / (Math.hypot(x, y, z) || 1)
+    v[o + 3] = x * s; v[o + 4] = y * s; v[o + 5] = z * s
+  }
 }
 
 const masks = new Map<string, Manifold>()
@@ -594,6 +610,7 @@ function maskFor(M: ManifoldToplevel, d: Design, surf: PadSurface): Manifold {
     const pts: [number, number][] = [[-1, -1], [1.9, -1], ...CUT_CURVE.slice().reverse(), [-1, 3.2]] // anticlockwise
     m = m.subtract(prismX(pts))
   }
+  m = m.calculateNormals(38)
   masks.set(key, m)
   return m
 }
@@ -612,8 +629,7 @@ export function buildPad(M: ManifoldToplevel, d: Design, quality: Quality, field
   if (parts.length > 1) {
     body = parts.reduce((a, b) => (a.volume() > b.volume() ? a : b))
   }
-  const shaded = body.calculateNormals(38)
-  const mesh = shaded.getMesh(), bb = body.boundingBox()
+  const mesh = body.getMesh(), bb = body.boundingBox()
   const out: BuiltPad = {
     vertices: mesh.vertProperties.slice(), triangles: mesh.triVerts.slice(),
     mergeFrom: mesh.mergeFromVert?.slice() ?? new Uint32Array(), mergeTo: mesh.mergeToVert?.slice() ?? new Uint32Array(),
@@ -622,7 +638,6 @@ export function buildPad(M: ManifoldToplevel, d: Design, quality: Quality, field
     warnings: [...new Set(warnings)],
   }
   for (const p of parts) p.delete()
-  shaded.delete()
   if (parts.length) cut.delete()
   return out
 }

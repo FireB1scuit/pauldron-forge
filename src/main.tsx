@@ -1,0 +1,16 @@
+import '@fontsource/barlow/latin-400.css'
+import '@fontsource/barlow/latin-500.css'
+import '@fontsource/barlow/latin-600.css'
+import '@fontsource/barlow-condensed/latin-600.css'
+import '@fontsource/barlow-condensed/latin-700.css'
+import '@fontsource/cinzel/latin-700.css'
+import '@fontsource/unifrakturcook/latin-700.css'
+import '@fontsource/pirata-one/latin-400.css'
+import '@fontsource/metamorphous/latin-400.css'
+import '@fontsource/black-ops-one/latin-400.css'
+import '@fontsource/orbitron/latin-700.css'
+import { createRoot } from 'react-dom/client'
+import { App } from './ui/App'
+import './ui/styles.css'
+
+createRoot(document.getElementById('root')!).render(<App />)

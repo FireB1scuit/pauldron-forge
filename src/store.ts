@@ -1,0 +1,148 @@
+import { create } from 'zustand'
+import {
+  DEFAULT_SURFACE, newDesign, newSymbol, padDefaults, type Art, type Design, type LowerTrim, type PadType,
+  type Surface, type SymbolLayer, type UpperTrim,
+} from './design'
+
+export type Tab = 'pad' | 'surface' | 'upper' | 'lower' | 'symbols' | 'finish'
+export interface Paint { on: boolean; panel: string; trim: string; symbol: string; detail: string }
+
+interface State {
+  design: Design
+  selected: string | null
+  tab: Tab
+  live: boolean // a slider or drag is moving right now
+  past: Design[]
+  future: Design[]
+  paint: Paint
+  notice: { text: string; bad?: boolean } | null
+  setTab: (t: Tab) => void
+  select: (id: string | null) => void
+  change: (f: (d: Design) => Design) => void
+  begin: () => void
+  end: () => void
+  undo: () => void
+  redo: () => void
+  load: (d: Design) => void
+  setPaint: (p: Partial<Paint>) => void
+  say: (text: string, bad?: boolean) => void
+}
+
+const PAINT: Paint = { on: false, panel: '#2f4a73', trim: '#c9a24b', symbol: '#e9e4d6', detail: '#a9adad' }
+const savedPaint = () => { try { return { ...PAINT, ...JSON.parse(localStorage.getItem('forge-paint') ?? '{}') } } catch { return PAINT } }
+
+let gestureStart: Design | null = null
+let lastPush = 0
+let noticeTimer = 0
+
+export const useForge = create<State>((set, get) => ({
+  design: newDesign(), selected: null, tab: 'pad', live: false, past: [], future: [], paint: savedPaint(), notice: null,
+  setTab: (tab) => set({ tab }),
+  select: (selected) => set({ selected }),
+  change: (f) => {
+    const { design, past, live } = get(), next = f(design)
+    if (next === design) return
+    if (live) return set({ design: next })
+    // quick repeat edits (typing, clicking a stepper) collapse into one undo step
+    const now = Date.now(), merge = now - lastPush < 350 && past.length > 0
+    lastPush = now
+    set({ design: next, past: merge ? past : [...past.slice(-79), design], future: [] })
+  },
+  begin: () => { if (!get().live) { gestureStart = get().design; set({ live: true }) } },
+  end: () => {
+    const { design, past, live } = get()
+    if (!live) return
+    const moved = gestureStart && gestureStart !== design
+    set({ live: false, ...(moved ? { past: [...past.slice(-79), gestureStart!], future: [] } : {}) })
+    gestureStart = null; lastPush = 0
+  },
+  undo: () => {
+    const { past, design, future, selected } = get()
+    if (!past.length) return
+    const d = past[past.length - 1]; lastPush = 0
+    set({ design: d, past: past.slice(0, -1), future: [design, ...future], selected: d.symbols.some((s) => s.id === selected) ? selected : null })
+  },
+  redo: () => {
+    const { past, design, future } = get()
+    if (!future.length) return
+    lastPush = 0
+    set({ design: future[0], past: [...past, design], future: future.slice(1) })
+  },
+  load: (d) => { lastPush = 0; set({ past: [...get().past.slice(-79), get().design], future: [], design: d, selected: null }) },
+  setPaint: (p) => { const paint = { ...get().paint, ...p }; localStorage.setItem('forge-paint', JSON.stringify(paint)); set({ paint }) },
+  say: (text, bad) => { clearTimeout(noticeTimer); set({ notice: { text, bad } }); noticeTimer = window.setTimeout(() => set({ notice: null }), bad ? 7000 : 3500) },
+}))
+
+const change = (f: (d: Design) => Design) => useForge.getState().change(f)
+export const edit = {
+  surface: (p: Partial<Surface>) => change((d) => ({ ...d, surface: { ...d.surface, ...p } })),
+  upper: (p: Partial<UpperTrim>) => change((d) => ({ ...d, upper: { ...d.upper, ...p } })),
+  lower: (p: Partial<LowerTrim>) => change((d) => ({ ...d, lower: { ...d.lower, ...p } })),
+  design: (p: Partial<Design>) => change((d) => ({ ...d, ...p })),
+  /** Swap the pad but keep the look: only sizes tied to the pad itself change. */
+  pad: (pad: PadType) => change((d) => {
+    if (d.pad === pad) return d
+    const was = padDefaults(d.pad), now = padDefaults(pad)
+    return {
+      ...d, pad,
+      upper: {
+        ...d.upper, block: now.upper.block,
+        width: d.upper.width === was.upper.width ? now.upper.width : d.upper.width,
+        profile: d.upper.profile === was.upper.profile ? now.upper.profile : d.upper.profile,
+      },
+      lower: {
+        ...d.lower, tab: now.lower.tab,
+        width: d.lower.width === was.lower.width ? now.lower.width : d.lower.width,
+        profile: d.lower.profile === was.lower.profile ? now.lower.profile : d.lower.profile,
+      },
+    }
+  }),
+  addSymbol: (art: Art, over: Partial<SymbolLayer> = {}) => {
+    const s = newSymbol(art, over)
+    change((d) => ({ ...d, symbols: [...d.symbols, s] }))
+    useForge.getState().select(s.id)
+  },
+  symbol: (id: string, p: Partial<SymbolLayer>) =>
+    change((d) => ({ ...d, symbols: d.symbols.map((s) => (s.id === id ? { ...s, ...p } : s)) })),
+  removeSymbol: (id: string) => {
+    change((d) => ({ ...d, symbols: d.symbols.filter((s) => s.id !== id) }))
+    if (useForge.getState().selected === id) useForge.getState().select(null)
+  },
+  copySymbol: (id: string) => {
+    const s = useForge.getState().design.symbols.find((x) => x.id === id)
+    if (s) { const { id: _, ...rest } = s; edit.addSymbol(s.art, { ...rest, x: s.x + 0.6, y: s.y - 0.6 }) }
+  },
+  moveSymbol: (id: string, by: number) => change((d) => {
+    const i = d.symbols.findIndex((s) => s.id === id), j = i + by
+    if (i < 0 || j < 0 || j >= d.symbols.length) return d
+    const symbols = d.symbols.slice(); [symbols[i], symbols[j]] = [symbols[j], symbols[i]]
+    return { ...d, symbols }
+  }),
+}
+
+/** Accept a design from a file or link, filling in anything missing. */
+export function reviveDesign(raw: unknown): Design {
+  const r = raw as Partial<Design> | null
+  if (!r || typeof r !== 'object' || !['tacticus', 'phobos', 'gravis', 'terminator'].includes(r.pad as string))
+    throw new Error('That does not look like a Pauldron Forge design.')
+  const base = newDesign(r.pad)
+  // take only known fields, and only when they have the right type
+  const fill = <T extends object>(def: T, got: unknown): T => {
+    const out = { ...def } as Record<string, unknown>, g = (got && typeof got === 'object' ? got : {}) as Record<string, unknown>
+    for (const k of Object.keys(out)) {
+      const v = g[k]
+      if (typeof v === typeof out[k] && v !== null && (typeof v !== 'number' || Number.isFinite(v))) out[k] = v
+    }
+    return out as T
+  }
+  return {
+    version: 1, pad: base.pad,
+    name: typeof r.name === 'string' ? r.name.slice(0, 80) : base.name,
+    large: !!r.large, side: r.side === 'right' ? 'right' : 'left',
+    surface: fill(DEFAULT_SURFACE, r.surface), upper: fill(base.upper, r.upper), lower: fill(base.lower, r.lower),
+    symbols: (Array.isArray(r.symbols) ? r.symbols : []).filter((s) => s?.art?.kind).slice(0, 40).map((s) => {
+      const def = newSymbol(s.art)
+      return { ...fill(def, s), id: def.id }
+    }),
+  }
+}
