@@ -3,6 +3,7 @@ import {
   DEFAULT_SURFACE, PAINT, ZONES, isGear, joins, newDesign, newGear, newSymbol, padDefaults, type Art, type Colours, type Design, type LowerTrim, type PadType,
   type Surface, type SymbolLayer, type UpperTrim,
 } from './design'
+import { gearInfo } from './art/gear'
 import { middleOf, specFor } from './geometry/surface'
 
 export type Tab = 'pad' | 'surface' | 'upper' | 'lower' | 'symbols' | 'gear' | 'finish'
@@ -162,7 +163,8 @@ export function reviveDesign(raw: unknown): Design {
     large, notches: r.notches !== false, corners, side: r.side === 'right' ? 'right' : 'left',
     surface: fill(DEFAULT_SURFACE, r.surface), upper, lower,
     paint: revivePaint(r.paint ?? stored()),
-    symbols: (Array.isArray(r.symbols) ? r.symbols : []).filter((s) => s?.art?.kind).slice(0, 40).map((s) => {
+    // accessories that have been dropped from the library are left out
+    symbols: (Array.isArray(r.symbols) ? r.symbols : []).filter((s) => s?.art?.kind && (s.art.kind !== 'gear' || gearInfo(s.art.name))).slice(0, 40).map((s) => {
       const def = (isGear(s.art) ? newGear : newSymbol)(s.art)
       return { ...fill(def, s), id: def.id }
     }),

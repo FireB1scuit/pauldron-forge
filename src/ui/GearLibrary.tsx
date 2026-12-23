@@ -49,7 +49,7 @@ export function GearLibrary({ onPick, onClose, title }: { onPick: (a: Art) => vo
         {own && !model && <div className={`drop ${over ? 'over' : ''}`} onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)}
           onDrop={(e) => { e.preventDefault(); setOver(false); void take(e.dataTransfer.files[0]) }}>
           <p><b>{busy ? 'Reading your model…' : 'Drop an STL, OBJ, 3MF or GLB here'}</b></p>
-          <p>It is laid over the pad with one side facing out, and bends to follow the curve. Simple, chunky shapes print best.</p>
+          <p>It is laid over the pad with one side facing out, and you choose whether it stays rigid or bends to follow the curve. Simple, chunky shapes print best.</p>
           <button className="primary" disabled={busy} onClick={() => file.current?.click()}>Choose a file</button>
           <input ref={file} type="file" accept=".stl,.obj,.3mf,.glb,.gltf" hidden onChange={(e) => { void take(e.target.files?.[0]); e.target.value = '' }} />
           <p className="hint">Your model stays on this computer.</p>

@@ -48,8 +48,10 @@ def one(job):
     r = size / 2 * N / ART; H, M, hit = cast(lambda x, y, z: f(x + cx, y + cy, z), r, N * UP); px = 2 * r / N / UP
     raw = H; H, on, M = finish(H, hit, M, px); lost = (hit & (raw - H > .1)).sum() / hit.sum() * 100; tall, mats = save(name, H, on, M)
     if lost > 6: print(f'{name}: {lost:.0f}% was too thin to print and has been cut back')
+    bits = cv2.connectedComponents(on.astype(np.uint8), connectivity=4)[0] - 1
+    if bits > 1: print(f'{name}: {bits} separate parts')
     label, group = ('', '') if kind == 'anchor' else pieces.PIECES[name][:2]
-    return dict(name=name, label=label, group=group, size=round(size, 2), w=round((x1 - x0) / size, 3), h=round((y1 - y0) / size, 3), tall=tall, mats=mats), picture(H, on, M, px)
+    return dict(name=name, label=label, group=group, size=round(size, 2), w=round((x1 - x0) / size, 3), h=round((y1 - y0) / size, 3), tall=tall, mats=mats, **({'rigid': True} if name in pieces.RIGID else {})), picture(H, on, M, px)
 
 if __name__ == '__main__':
     os.makedirs(f'{ROOT}/assets/gear', exist_ok=True)

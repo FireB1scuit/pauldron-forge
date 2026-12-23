@@ -121,15 +121,6 @@ def _():
     t = union(*[tooth(x, -1.25, .98 - x * x * .3, .45, .13) for x in (-.2, .2)], *[tooth(x, -.82, .95 - x * x * .25, -.32, .13) for x in (-.5, 0, .5)], mirror(rod((.62, -1.3, .95), (.82, -.35, 1.12), .24, .06)))
     return mat(union(blend(.08, s, jaw), t), BONE)
 
-@piece('skull-tyranid', 'Tyranid skull', 'Skulls')
-def _():
-    crest = bump(blend(.3, ball((0, .9, .35), (1.05, 1.5, .85)), ball((0, -.35, .4), (.72, .8, .6))), lambda x, y, z: .1 * groove(np.abs(x) - .3 - .14 * np.clip(y, -1, 2), .14) * step(-.1, .5, y) * -1 + .1 * groove(x, .2) * step(-.2, .4, y))
-    s = blend(.12, crest, mirror(rod((.2, -.12, 1.0), (.8, .3, .75), .16, .1)), mirror(rod((.55, -.5, .5), (.62, -1.15, .5), .2, .12)))
-    s = cut(s, mirror(move(ball((0, 0, 0), (.27, .15, .5)), .42, -.32, .95, turn=28)), k=.06)
-    s = union(s, *[rod((x, -.95, .75 - x * x * .4), (x * 1.05, -1.42 - .12 * (abs(x) > .3), .72), .1, .035) for x in (-.42, -.15, .15, .42)], box((0, -1.05, .25), (.5, .35, .25), .1),
-        mirror(rod((.55, -1.1, .5), (.3, -1.7, .6), .15, .1)), *[rod((x, -1.72, .62), (x, -1.36, .7), .09, .03) for x in (-.27, 0, .27)], rod((-.3, -1.72, .55), (.3, -1.72, .55), .13))
-    return mat(s, BONE)
-
 @piece('skull-wolf', 'Wolf skull', 'Skulls')
 def _():
     s = blend(.25, ball((0, .8, .3), (.85, .8, .75)), rod((0, .3, .55), (0, -.95, .6), .56, .4), mirror(rod((.45, .25, .5), (1.02, .55, .3), .17, .15)), mirror(rod((1.02, .55, .3), (.72, 1.15, .25), .15, .13)))
@@ -499,23 +490,6 @@ def _():
 
 
 # ---------------------------------------------------------------- trophies
-def helmet():
-    """A Space Marine helmet from the front."""
-    dome = blend(.12, ball((0, .55, .15), (1.1, 1.1, 1.15)), box((0, .1, .2), (1.02, .8, .8), .4))
-    face = blend(.1, box((0, -.55, .62), (.62, .6, .55), .22), mirror(rod((.55, -.45, .75), (.9, -.25, .4), .26, .3)))
-    s = blend(.08, dome, face)
-    s = cut(s, mirror(move(box((0, 0, 0), (.42, .17, .5), .1), .46, .16, 1.3, turn=16)), k=.05)
-    s = cut(s, *[box((x, -.72, 1.25), (.1, .3, .18), .03) for x in (-.32, 0, .32)], k=.02)
-    s = bump(s, lambda x, y, z: .05 * (1 - step(.14, .2, np.abs(x))) * step(.5, .6, y) - .05 * groove(y - .48 + .12 * np.abs(x) * 0, .06) * (np.abs(x) < .95))
-    ears = mirror(union(mat(drum((.95, .0, .4), (1.28, .0, .4), .38), STEEL), mat(curve([(.8, -.5, .7), (.85, -.95, .6), (.45, -1.25, .65)], .2), LEATHER)))
-    return union(mat(s, STEEL), mirror(mat(move(ball((0, 0, 0), (.36, .13, .2)), .46, .16, .95, turn=16), WAX)), ears, mat(box((0, -1.2, .62), (.42, .16, .42), .08), STEEL))
-
-@piece('helmet', 'Marine helmet', 'Trophies')
-def _(): return helmet()
-
-@piece('helmet-laurel', 'Helmet and laurels', 'Trophies')
-def _(): return union(leaves(1.9, 6, 22, 142), move(helmet(), 0, .1, 0, size=.95))
-
 @piece('teeth', 'Tooth trophy', 'Trophies')
 def _():
     f = lambda L: mat(bump(curve([(0, 0, .35), (.06, -L * .5, .42), (-.12, -L, .3)], .33, .14, 6), lambda x, y, z: 0 * x), BONE)
@@ -524,7 +498,7 @@ def _():
 
 @piece('claw', 'Beast claw', 'Trophies')
 def _():
-    c = mat(bump(curve([(-.5, 1.1, .5), (.35, .75, .6), (.65, -.3, .55), (.1, -1.5, .4)], .5, .15, 9), lambda x, y, z: .03 * np.sin(y * 7 + x * 4)), BONE)
+    c = mat(bump(curve([(-.5, 1.1, .5), (.35, .75, .6), (.65, -.3, .55), (.1, -1.5, .4)], .5, .22, 12), lambda x, y, z: .03 * step(-1.0, -.4, y) * np.sin(y * 7 + x * 4)), BONE)
     return union(c, mat(move(drum((0, -.3, .5), (0, .3, .5), .62), -.55, 1.12, 0, turn=112), BRASS), mat(ring((-1.38, 1.4, .4), .32, .17), BRASS))
 
 @piece('feathers', 'Raven feathers', 'Trophies')
@@ -563,17 +537,6 @@ def _():
         q = np.abs(X) - w + .07 * np.sin(y * 5 + x * 3); h = .2 + .6 * np.sqrt(np.clip(1 - (X / (w + .05)) ** 2, 0, 1)) * w / .8 + .16 * fur(X * 1.3, y, 1, 5)
         return np.maximum(np.maximum(q, np.maximum(y - 1.3, -2.6 - y)) * .7, (z - h) * .6), 0
     return union(mat(t, FUR), mat(drum((0, 1.05, .35), (0, 1.5, .35), .36), BRASS), mat(ring((0, 1.8, .3), .3, .16), BRASS))
-
-@piece('hand', 'Bionic hand', 'Trophies')
-def _():
-    seg = lambda a, b, r: mat(rod(a, b, r, r * .9), STEEL)
-    out = [mat(box((0, -.6, .4), (.75, .72, .32), .16), STEEL), mat(drum((0, -1.75, .4), (0, -1.2, .4), .5), BRASS)]
-    for x, L, t in ((-.56, .85, .1), (-.19, 1.05, .03), (.19, 1.0, -.03), (.56, .75, -.1)):
-        y = .1
-        for k in range(3):
-            l = L * (.5, .36, .3)[k]; out += [seg((x - t * k * .8, y + .08, .42 + .1 * k), (x - t * (k + 1) * .8, y + l, .45 + .06 * k), .17), mat(ball((x - t * k * .8, y, .5 + .04 * k), .17), BRASS)]; y += l + .12
-    out += [seg((.72, -.9, .45), (1.15, -.3, .5), .19), seg((1.2, -.15, .5), (1.25, .3, .5), .17), mat(ball((1.18, -.24, .52), .19), BRASS)]
-    return union(*out)
 
 @piece('buckle', 'Belt buckle', 'Kit')
 def _(): return union(mat(cut(box((0, 0, .35), (1.05, .85, .35), .16), box((0, 0, 1.0), (.68, .5, .5), .06)), BRASS), small_skull(0, .06, .2, .42, STEEL))
@@ -626,3 +589,10 @@ def _():
 
 ANCHOR = union(mat(drum((0, 0, 0), (0, 0, .62), .72, edge=.08), STEEL), mat(ball((0, 0, .6), (.44, .44, .3)), STEEL))
 CORD = {'run-teeth': .5} # how far up its middle line a run hangs from
+
+# Hard objects that keep their shape on the pad. Everything else bends to follow it, unless the user says otherwise.
+RIGID = set("""skull skull-jawless skull-horned skull-devil skull-bionic skull-ork skull-wolf skulls-three scroll-rolled scroll-case
+knife-sheathed knife sword sword-scabbard swords-crossed sword-winged axe axes-crossed hammer
+bolt bolts-loops bolt-trophy magazine grenade grenades tome tome-aquila tome-chained book-open reliquary hourglass candles
+crux honour-skull gem cog-skull tilt-shield claw pistol-holster flask auspex compass lantern vials buckle""".split())
+assert RIGID <= set(PIECES), RIGID - set(PIECES)

@@ -23,7 +23,7 @@ if (part === 'use') {
   await p.evaluate(() => { window.padWas = window.forge.built.getState().pad })
   const same = () => p.evaluate(() => window.padWas === window.forge.built.getState().pad)
   await step('Accessories'); await shot('empty'); await click('Add an accessory'); await p.waitForSelector('dialog .grid button')
-  ok('picker shows every piece', await p.locator('dialog .grid button').count() === 83, String(await p.locator('dialog .grid button').count())); await p.waitForTimeout(300); await shot('picker')
+  ok('picker shows every piece', await p.locator('dialog .grid button').count() === 79, String(await p.locator('dialog .grid button').count())); await p.waitForTimeout(300); await shot('picker')
   await p.getByLabel('Search accessories').fill('chain'); await p.waitForTimeout(100); await shot('search'); ok('search', await p.locator('dialog .grid button').count() >= 2); await p.getByLabel('Search accessories').fill('')
   await pick('Skull')
   ok('adding one leaves the pad alone', await same() && (await gear()).length === 1); await shot('one')
@@ -31,6 +31,10 @@ if (part === 'use') {
   await click('Random accessory'); await settle(); let s = (await design()).symbols
   ok('random swaps it in place', s.length === 1 && s[0].id === first.id && s[0].art.name !== first.art.name && s[0].x === first.x, s[0].art.name)
   await click('Undo'); await settle(); ok('undo', (await design()).symbols[0].art.name === first.art.name)
+  ok('a skull starts rigid', first.rigid === true)
+  const shape = () => p.evaluate(() => window.forge.built.getState().gear[0].vertices.reduce((a, b) => a + b, 0)), stiff = await shape()
+  await p.getByRole('radio', { name: 'Morphing' }).click(); await settle(); ok('and can be set to morph', (await design()).symbols[0].rigid === false && await shape() !== stiff && await same()); await shot('morph')
+  await p.getByRole('radio', { name: 'Rigid' }).click(); await settle()
   // drag it, and turn it with the dot
   await click('Outside'); await p.waitForTimeout(700); await click('Centre'); await settle()
   s = (await design()).symbols[0]; ok('Centre is the true middle', s.x === 0, `${s.x}, ${s.y}`); await shot('centred')

@@ -208,7 +208,9 @@ export class Viewer {
     const r = (s.rotation * Math.PI) / 180, c = Math.cos(r), n = Math.sin(r), pts: number[] = []
     const hw = (s.size / 2) * Math.max(0.35, s.stretch) + 0.25, hh = s.size / 2 + 0.25, lift = isGear(s.art) ? 0.7 : Math.max(0, s.height) + 0.4
     const put = (a: number, b: number): V3 => {
-      const q = surf.walk(f, a * c + b * n, -a * n + b * c)
+      const u = a * c + b * n, v = -a * n + b * c
+      if (isGear(s.art) && s.rigid) return [0, 1, 2].map((k) => f.p[k] + f.right[k] * u + f.up[k] * v + f.n[k] * lift) as V3
+      const q = surf.walk(f, u, v)
       return [0, 1, 2].map((k) => q.p[k] + q.n[k] * lift) as V3
     }
     const run = this.span(s, f)

@@ -14,7 +14,7 @@ export function GearPanel() {
   /** A different piece in the same place, at its own natural size. */
   const swap = (art: Art): Partial<SymbolLayer> => {
     const n = newGear(art), was = s && runInfo(s.art), now = runInfo(art)
-    return { art, size: n.size, height: n.height, stretch: 1, bolted: n.bolted, ...(!!was === !!now ? {} : { rotation: n.rotation, sag: n.sag, reach: 1 }) }
+    return { art, size: n.size, height: n.height, rigid: n.rigid, stretch: 1, bolted: n.bolted, ...(!!was === !!now ? {} : { rotation: n.rotation, sag: n.sag, reach: 1 }) }
   }
   const roll = () => {
     const now = s?.art.kind === 'gear' ? s.art.name : '', pool = GEAR.filter((g) => g.name !== now && (!s || !!g.period === !!run)), art: Art = { kind: 'gear', name: pool[Math.floor(Math.random() * pool.length)].name }
@@ -41,6 +41,8 @@ export function GearPanel() {
         {list.length > 1 && <div className="row"><button className="quiet" title="Lay it over the others" onClick={() => edit.moveSymbol(s.id, 1)}>Forward</button><button className="quiet" title="Lay it under the others" onClick={() => edit.moveSymbol(s.id, -1)}>Back</button></div>}
       </Section>
       <Section title="Shape">
+        {!run && <Segments label="On the curve" value={s.rigid ? 'rigid' : 'morph'} options={[['rigid', 'Rigid'], ['morph', 'Morphing']]} on={(v) => set({ rigid: v === 'rigid' })} />}
+        {!run && <p className="hint">{s.rigid ? 'Keeps its own shape, and is filled in behind where the pad curves away.' : 'Bends to follow the pad.'}</p>}
         <Slider label={run ? 'Thickness' : 'Size'} value={s.size} min={run ? 0.6 : 1} max={run ? 4 : 12} on={(size) => set({ size })}
           hint={info && s.size < info.size * GEAR_MIN ? `Below ${(info.size * GEAR_MIN).toFixed(1)} mm its finest parts may not print.` : s.art.kind === 'model' ? 'Check that no part of your model is thinner than about 0.3 mm at this size.' : undefined} />
         <Slider label="Depth" value={Math.round(s.height * 100)} min={20} max={200} step={5} unit="%" on={(v) => set({ height: v / 100 })} hint="How far it stands out from the pad." />

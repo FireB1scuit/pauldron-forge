@@ -857,6 +857,7 @@ export function buildPad(M: ManifoldToplevel, d: Design, quality: Quality, field
   let body = cut
   if (parts.length > 1) {
     body = parts.reduce((a, b) => (a.volume() > b.volume() ? a : b))
+    if (fuse && cut.volume() - body.volume() > 0.02) warnings.push('Part of an accessory does not touch the pad and was left out.')
   }
   const mesh = body.getMesh(), bb = body.boundingBox()
   const out: BuiltPad = {

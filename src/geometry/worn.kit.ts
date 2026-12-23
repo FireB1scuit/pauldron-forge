@@ -22,7 +22,7 @@ export async function fuseAll(pad: PadType) {
   const M = await setup(), base = newDesign(pad), bare = buildPad(M, base, 'draft', field), list = GEAR.filter((g, i) => g.period || i % 4 === PADS.indexOf(pad))
   for (const g of list) {
     const b = buildPad(M, { ...base, symbols: [gear(g.name)] }, 'draft', field, { fuse: true })
-    expect(b.volume - bare.volume, g.name).toBeGreaterThan(0.3)
+    expect(b.volume - bare.volume, g.name).toBeGreaterThan(0.15)
     expect(b.warnings, g.name).toEqual([])
   }
 }

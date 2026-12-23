@@ -4,6 +4,7 @@ import { fromText, packGear, unpackGear } from '../art/gearfile'
 import { newDesign, runInfo, type SymbolLayer } from '../design'
 import { buildPad, roomOn } from './build'
 import { MASK_N, makeField } from './relief'
+import { reviveDesign } from '../store'
 import { stlBytes } from './stl'
 import { surfaceFor } from './surface'
 import { GEAR_STRIDE, buildGear, type Ground } from './worn'
@@ -62,6 +63,30 @@ it('no accessory has a wall thinner than a printer can make', async () => {
     expect(lost / on, g.name).toBeLessThan(0.004)
   }
 }, 60000)
+
+it('rigid pieces keep their shape wherever they sit, and morphing ones bend', () => {
+  const surf = surfaceFor(newDesign()), g = surf.grid(270, 170), ground: Ground = { surf, g, h: new Float32Array(g.nu * g.nv) }, room = roomOn(surf, 'left')
+  // heights of the front above the plane at its middle, highest at zero
+  const front = (x: number, rigid: boolean) => {
+    const m = buildGear([gear('tome', { x, rigid })], ground, (l) => field(l.art), undefined, room, 'left', 0.05)[0], c = surf.walk(surf.centre, x, 0), z: number[] = []
+    for (let i = 0; i < m.vertices.length / 2; i += GEAR_STRIDE) z.push([0, 1, 2].reduce((s, k) => s + c.n[k] * (m.vertices[i + k] - c.p[k]), 0))
+    const top = z.reduce((a, b) => Math.max(a, b)); return z.map((v) => v - top)
+  }
+  const apart = (rigid: boolean) => { const a = front(0, rigid), b = front(2.5, rigid); expect(a.length).toBe(b.length); const d = a.flatMap((v, i) => (v > -0.4 && b[i] > -0.4 ? [Math.abs(v - b[i])] : [])).sort((x, y) => x - y); return d[Math.floor(d.length * 0.95)] } // its walls reach down to the pad, so they may differ
+  expect(apart(true)).toBeLessThan(0.01); expect(apart(false)).toBeGreaterThan(0.05)
+  expect([gear('sword').rigid, gear('purity-seal').rigid, gear('run-chain').rigid]).toEqual([true, false, false])
+})
+
+it('a rigid piece hanging off the edge still downloads as one closed solid', () => {
+  for (const pad of ['tacticus', 'gravis'] as const) for (const [name, x, y] of [['auspex', 2.2, -3.2], ['axes-crossed', 0, 1], ['sword', 3, -2]] as const) {
+    const b = buildPad(M, { ...newDesign(pad), symbols: [gear(name, { x, y, sink: 0.2 })] }, 'draft', field, { fuse: true })
+    expect(openEdges(b), name).toBe(0); expect(b.warnings, name).toEqual([])
+  }
+}, 30000)
+
+it('a saved pad opens without an accessory that has since been dropped', () => {
+  expect(reviveDesign({ ...newDesign(), symbols: [gear('skull'), gear('skull-tyranid')] }).symbols.map((s) => 'name' in s.art && s.art.name)).toEqual(['skull'])
+})
 
 it('your own height maps survive being stored', async () => {
   const height = new Float32Array(MASK_N ** 2), on = new Uint8Array(MASK_N ** 2)

@@ -6,6 +6,7 @@ export interface GearInfo {
   size: number // mm across its longest side (or, for a run, its width) as sculpted
   tall: number
   mats: number[]
+  rigid?: boolean // keeps its shape instead of bending round the pad
   w?: number; h?: number // proportions
   // runs repeat along a line that crosses the whole pad
   period?: number; bolted?: boolean; cord?: number; px?: number

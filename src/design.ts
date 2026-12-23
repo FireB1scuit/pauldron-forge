@@ -38,6 +38,7 @@ export interface SymbolLayer {
   hidden: boolean
   // accessories only
   sink: number // how far it is pushed into the pad, mm
+  rigid: boolean // keeps its own shape instead of following the curve
   sag: number // for runs: how far it hangs, mm at 4 mm from its middle
   reach: number // for bolted runs: share of the way to the pad's edge
   bolted: boolean // whether a run ends in bolts, or carries on round the edge
@@ -208,14 +209,15 @@ export function newSymbol(art: Art, over: Partial<SymbolLayer> = {}): SymbolLaye
   return {
     id: newId(), art, x: 0, y: 0, size: 5.4, stretch: 1, rotation: 0, flip: false,
     relief: 'flat', height: 0.35, soft: 0.35, weight: 0, gap: 0.25,
-    plate: 'none', plateSize: 1.25, plateHeight: 0.2, hidden: false, sink: 0, sag: 0, reach: 1, bolted: true, ...over,
+    plate: 'none', plateSize: 1.25, plateHeight: 0.2, hidden: false, sink: 0, rigid: false, sag: 0, reach: 1, bolted: true, ...over,
   }
 }
-/** An accessory at the size it was sculpted. Your own models start at 4 mm, no deeper than 2 mm. */
+/** An accessory at the size it was sculpted, but flattened to sit close to the pad: about half as deep, or 0.5 mm if that is more.
+ *  Runs keep their full depth. Your own models start at 4 mm, no deeper than 1.1 mm. */
 export function newGear(art: Art, over: Partial<SymbolLayer> = {}): SymbolLayer {
   const g = art.kind === 'gear' ? gearInfo(art.name) : undefined
-  const height = art.kind === 'model' ? Math.max(0.2, Math.min(1, Math.round(50 / art.tall) / 100)) : 1
-  return newSymbol(art, { size: g?.size ?? 4, height, gap: 0, bolted: g?.bolted ?? true, ...(g?.period ? { rotation: -25, sag: 0.4 } : {}), ...over })
+  const height = art.kind === 'model' ? Math.max(0.2, Math.min(1, Math.round(27.5 / art.tall) / 100)) : g && !g.period ? Math.min(1, Math.max(0.55, Math.ceil(10 / g.tall) / 20)) : 1
+  return newSymbol(art, { size: g?.size ?? 4, height, gap: 0, rigid: g?.rigid ?? art.kind === 'model', bolted: g?.bolted ?? true, ...(g?.period ? { rotation: -25, sag: 0.4 } : {}), ...over })
 }
 
 export function newDesign(pad: PadType = 'tacticus'): Design {
