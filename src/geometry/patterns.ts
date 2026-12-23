@@ -43,8 +43,8 @@ export function stamp(kind: Pattern | Detail, a: number, b: number, r: number, e
     case 'squares': { const m = r * 0.86 - Math.max(Math.abs(a), Math.abs(b)); return Math.max(0, Math.min(1, m / Math.max(e, r * 0.22) + 0.15)) * cov(m, e) }
     case 'bolts': {
       const q = Math.max(Math.abs(a), Math.abs(a) * 0.5 + Math.abs(b) * 0.866)
-      const washer = cov(r - d, e) * 0.45
-      return Math.max(washer, cov(r * 0.66 - q, e))
+      const washer = cov(r - d, e) * 0.35
+      return Math.max(washer, cov(r * 0.74 - q, e))
     }
     default: return 0
   }
@@ -201,26 +201,27 @@ export function edgeAt(k: EdgeCut, s: number, size: number): number {
 
 export const STAMP_DETAILS = new Set<Detail>(['rivets', 'bolts', 'spikes', 'squares', 'diamonds', 'icon'])
 
+/** Rope and chain, made to fill a trim w wide. y = distance from its centre line. */
+export function cordAt(kind: Profile, s: number, y: number, w: number, period: number): number {
+  if (kind === 'rope') {
+    const r = w / 2
+    if (Math.abs(y) >= r) return 0
+    return Math.sqrt(1 - (y / r) ** 2) * (0.5 + 0.5 * Math.sqrt(Math.max(0, 1 - tri((s + y * 0.9) / period) ** 2)))
+  }
+  const L = period, r = w * 0.48, bar = r * 0.36
+  const f = mod(s + L / 2, L) - L / 2 // face-on link in the middle, edge-on links between
+  const ax = Math.max(0, Math.abs(f) - (L * 0.36 - r))
+  const ring = Math.abs(Math.hypot(ax, y) - (r - bar))
+  const face = ring < bar ? Math.sqrt(1 - (ring / bar) ** 2) * 0.72 : 0
+  const eo = Math.hypot(Math.max(0, L / 2 - Math.abs(f) - L * 0.12), y)
+  return Math.max(face, eo < bar * 1.05 ? Math.sqrt(1 - (eo / (bar * 1.05)) ** 2) : 0)
+}
+export const cordPeriod = (kind: Profile, w: number) => (kind === 'rope' ? w * 0.8 : w * 2.2)
+
 /** Running decoration. y = distance from the trim's centre line, w = trim width, z = detail size. */
 export function detailAt(kind: Detail, s: number, y: number, w: number, z: number, e: number): number {
   const half = w / 2
   switch (kind) {
-    case 'rope': {
-      const r = Math.min(half * 0.9, z * 0.6)
-      if (Math.abs(y) >= r) return 0
-      const body = Math.sqrt(1 - (y / r) ** 2)
-      return body * (0.45 + 0.55 * Math.sqrt(Math.max(0, 1 - tri((s + y * 0.9) / (z * 0.85)) ** 2)))
-    }
-    case 'chain': {
-      const L = z * 2.1, r = Math.min(half * 0.82, z * 0.5), bar = r * 0.36
-      const f = mod(s + L / 2, L) - L / 2 // face-on link in the middle, edge-on links between
-      const ax = Math.max(0, Math.abs(f) - (L * 0.36 - r))
-      const ring = Math.abs(Math.hypot(ax, y) - (r - bar))
-      const face = ring < bar ? Math.sqrt(1 - (ring / bar) ** 2) * 0.72 : 0
-      const g = Math.max(0, L / 2 - Math.abs(f) - L * 0.12)
-      const eo = Math.hypot(g, y)
-      return Math.max(face, eo < bar * 1.05 ? Math.sqrt(1 - (eo / (bar * 1.05)) ** 2) : 0)
-    }
     case 'hazard': return cov((0.5 - tri((s + y) / (z * 1.6))) * z * 0.56, e) * cov(half * 0.84 - Math.abs(y), e)
     case 'chevrons': return cov((0.42 - tri((s + Math.abs(y) * 1.1) / (z * 1.3))) * z * 0.5, e) * cov(half * 0.84 - Math.abs(y), e)
     case 'notches': return cov((0.3 - tri(s / z + 0.5)) * z * 0.5, e) * cov(half * 0.7 - Math.abs(y), e)
@@ -240,4 +241,4 @@ export function detailAt(kind: Detail, s: number, y: number, w: number, z: numbe
 }
 /** Length of one repeat, so running decoration can be fitted a whole number of times. */
 export const detailPeriod = (k: Detail, z: number) =>
-  ({ rope: z * 0.85, chain: z * 2.1, hazard: z * 1.6, chevrons: z * 1.3, notches: z, meander: z * 1.7, runes: z * 0.95 } as Record<string, number>)[k] ?? z
+  ({ hazard: z * 1.6, chevrons: z * 1.3, notches: z, meander: z * 1.7, runes: z * 0.95 } as Record<string, number>)[k] ?? z

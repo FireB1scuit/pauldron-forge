@@ -85,16 +85,8 @@ export const edit = {
     const was = padDefaults(d.pad), now = padDefaults(pad)
     return {
       ...d, pad,
-      upper: {
-        ...d.upper, block: now.upper.block,
-        width: d.upper.width === was.upper.width ? now.upper.width : d.upper.width,
-        profile: d.upper.profile === was.upper.profile ? now.upper.profile : d.upper.profile,
-      },
-      lower: {
-        ...d.lower, tab: now.lower.tab,
-        width: d.lower.width === was.lower.width ? now.lower.width : d.lower.width,
-        profile: d.lower.profile === was.lower.profile ? now.lower.profile : d.lower.profile,
-      },
+      upper: { ...d.upper, width: d.upper.width === was.upper.width ? now.upper.width : d.upper.width },
+      lower: { ...d.lower, tab: now.lower.tab, width: d.lower.width === was.lower.width ? now.lower.width : d.lower.width },
     }
   }),
   addSymbol: (art: Art, over: Partial<SymbolLayer> = {}) => {

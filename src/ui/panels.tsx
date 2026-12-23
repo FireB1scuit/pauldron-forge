@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  newDesign, padDefaults, type Art, type Detail, type EdgeCut, type LowerTrim, type PadType, type Pattern, type PlateShape,
+  isCord, newDesign, padDefaults, type Art, type Detail, type EdgeCut, type LowerTrim, type PadType, type Pattern, type PlateShape,
   type Profile, type Relief, type Trim, type UpperTrim,
 } from '../design'
 import { artLabel } from '../art/library'
@@ -94,26 +94,26 @@ export function SurfacePanel() {
   </>
 }
 
-const PROFILES: [Profile, string][] = [['none', 'None'], ['flat', 'Flat'], ['round', 'Rounded'], ['bevel', 'Bevelled'], ['stepped', 'Stepped'], ['channel', 'Channel'], ['double', 'Twin bead'], ['slope', 'Sloped']]
+const PROFILES: [Profile, string][] = [['none', 'None'], ['flat', 'Flat'], ['round', 'Rounded'], ['bevel', 'Bevelled'], ['stepped', 'Stepped'], ['channel', 'Channel'], ['double', 'Twin bead'], ['slope', 'Sloped'], ['rope', 'Rope'], ['chain', 'Chain']]
 const EDGES: [EdgeCut, string][] = [['straight', 'Straight'], ['crenel', 'Battlement'], ['teeth', 'Teeth'], ['scallop', 'Scalloped']]
 const DETAILS: [Detail, string][] = [
   ['none', 'Plain'], ['rivets', 'Rivets'], ['bolts', 'Bolts'], ['spikes', 'Spikes'], ['squares', 'Squares'], ['diamonds', 'Diamonds'], ['icon', 'Symbol'],
-  ['rope', 'Rope'], ['chain', 'Chain'], ['hazard', 'Hazard'], ['chevrons', 'Chevrons'], ['meander', 'Meander'], ['runes', 'Runes'], ['notches', 'Notches'],
+  ['hazard', 'Hazard'], ['chevrons', 'Chevrons'], ['meander', 'Meander'], ['runes', 'Runes'], ['notches', 'Notches'],
 ]
 
 function TrimBody({ t, set, which }: { t: Trim; set: (p: Partial<Trim>) => void; which: 'upper' | 'lower' }) {
   const pieces = STAMP_DETAILS.has(t.detail)
   return <>
     <Section title="Shape">
-      <Tiles label="Trim shape" value={t.profile} options={PROFILES} on={(profile) => set({ profile })} render={(p) => <TrimThumb profile={p} />} />
+      <Tiles label="Trim shape" value={t.profile} options={PROFILES} on={(profile) => set({ profile, ...(isCord(profile) !== isCord(t.profile) ? { height: isCord(profile) ? 0.45 : 0.3 } : {}) })} render={(p) => <TrimThumb profile={p} />} />
       {t.profile !== 'none' && <>
         <Slider label="Width" value={t.width} min={0.4} max={3} on={(width) => set({ width })} />
         <Slider label="Height" value={t.height} min={0.1} max={1.2} on={(height) => set({ height })} />
       </>}
     </Section>
-    {t.profile !== 'none' && <>
+    {t.profile !== 'none' && !isCord(t.profile) && <>
       <Section title="Decoration">
-        <Tiles label="Trim decoration" value={t.detail} options={DETAILS} on={(detail) => set({ detail, detailSize: STAMP_DETAILS.has(detail) ? (detail === 'icon' ? 0.95 : 0.6) : Math.max(0.8, t.width * 0.9), detailGap: detail === 'icon' ? 2 : 1.7 })}
+        <Tiles label="Trim decoration" value={t.detail} options={DETAILS} on={(detail) => set({ detail, detailSize: STAMP_DETAILS.has(detail) ? (detail === 'icon' ? 0.95 : 0.6) : Math.max(0.8, t.width * 0.9), detailGap: detail === 'icon' ? 2 : 1.7, detailHeight: STAMP_DETAILS.has(detail) ? 0.28 : 0.15 })}
           render={(p) => <TrimThumb detail={p} />} />
         {t.detail !== 'none' && <>
           {t.detail === 'icon' && <ArtPicker art={t.detailArt} label="Repeated symbol" on={(detailArt) => set({ detailArt })} />}
@@ -152,7 +152,7 @@ export function UpperPanel() {
         <Slider label="Ends at" value={Math.round(t.crestTo * 100)} min={5} max={100} step={1} unit="%" on={(v) => set({ crestTo: Math.max(v / 100, t.crestFrom + 0.05) })} />
       </>}
     </Section>
-    {t.profile !== 'none' && <Section title="Centre block" open={t.block}><Toggle label="Raised block at the top" value={t.block} on={(block) => set({ block })} /></Section>}
+    {t.profile !== 'none' && !isCord(t.profile) && <Section title="Centre block" open={t.block}><Toggle label="Raised block at the top" value={t.block} on={(block) => set({ block })} /></Section>}
   </>
 }
 

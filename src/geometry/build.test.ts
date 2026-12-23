@@ -1,7 +1,8 @@
 import Module from 'manifold-3d'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { newDesign, newSymbol, type Design, type PadType } from '../design'
-import { buildPad, type BuiltPad, type Quality } from './build'
+import { kitTrim, newDesign, newSymbol, type Design, type PadType } from '../design'
+import { surfaceFor } from './surface'
+import { buildPad, computeHeights, type BuiltPad, type Quality } from './build'
 import { MASK_N, makeField } from './relief'
 
 let M: Awaited<ReturnType<typeof Module>>
@@ -33,9 +34,22 @@ describe('plain pads match the measured parts', () => {
     ['large terminator', 'terminator', true, [11.34, 5.99, 10.29], 160.3],
   ]
   it.each(want)('%s', (_, pad, large, size, volume) => {
-    const b = build({ ...newDesign(pad), large }, 'fine')
+    const b = build(kitTrim({ ...newDesign(pad), large }), 'fine')
     b.size.forEach((v, i) => expect(v).toBeCloseTo(size[i], 1))
     expect(Math.abs(b.volume / volume - 1)).toBeLessThan(0.02)
+  })
+})
+
+describe('blank pads', () => {
+  it.each(['tacticus', 'phobos', 'gravis', 'terminator'] as PadType[])('%s starts with no trim on it', (pad) => {
+    const d = newDesign(pad), surf = surfaceFor(d)
+    expect(computeHeights(d, surf, surf.grid(270, 170), () => disc).h.every((v) => v === 0)).toBe(true)
+  })
+  it.each(['flat', 'stepped', 'double', 'rope', 'chain'] as const)('two %s trims are never taller than one', (profile) => {
+    const d = newDesign('tacticus'), surf = surfaceFor(d)
+    d.upper = { ...d.upper, profile, height: 0.4 }; d.lower = { ...d.lower, profile, height: 0.4 }
+    const { h } = computeHeights(d, surf, surf.grid(270, 170), () => disc)
+    expect(h.reduce((a, b) => Math.max(a, b), 0)).toBeLessThanOrEqual(0.4001)
   })
 })
 
@@ -49,16 +63,19 @@ describe('decoration', () => {
     expect(added).toBeLessThan(Math.PI * 4 * 0.5 * 1.25)
   })
   it('never carves through the wall', () => {
-    const d = newDesign('gravis')
+    const d = newDesign('gravis'), blank = build(d).volume
     d.symbols = [newSymbol({ kind: 'mark', name: 'x' }, { relief: 'flat', height: -5 })]
     const b = build(d)
     expect(b.warnings.length).toBe(1)
-    expect(b.volume).toBeGreaterThan(80)
+    // a 5.4 mm disc may only go 0.3 mm deep into the 0.7 mm wall
+    const most = Math.PI * 2.7 ** 2 * 0.3
+    expect(blank - b.volume).toBeGreaterThan(most * 0.7)
+    expect(blank - b.volume).toBeLessThan(most * 1.15)
   })
   it('leaves the gluing face and hollow alone', () => {
     const plain = newDesign('terminator'), busy = structuredClone(plain)
     busy.surface = { ...busy.surface, pattern: 'studs', height: 0.6, scratches: 30, dents: 10 }
-    busy.upper = { ...busy.upper, profile: 'round', detail: 'rope', crest: 1.5 }
+    busy.upper = { ...busy.upper, profile: 'round', detail: 'hazard', crest: 1.5 }
     busy.symbols = [newSymbol({ kind: 'mark', name: 'x' })]
     expect(backSide(build(busy))).toEqual(backSide(build(plain)))
   })

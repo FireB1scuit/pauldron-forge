@@ -25,7 +25,7 @@ it.skipIf(!dir)('samples', async () => {
   const art = { kind: 'mark', name: 'F' } as const
   mk('a_plain_rivets', (d) => { d.upper.detail = 'rivets'; d.lower.detail = 'rivets'; d.symbols = [newSymbol(art)] })
   mk('b_scales_crest', (d) => { d.surface.pattern = 'scales'; d.upper.crest = 1.5; d.upper.detail = 'bolts'; d.lower.flare = 0.6 })
-  mk('c_phobos_rope', (d) => { d.upper.detail = 'rope'; d.lower.detail = 'chain'; d.surface.pattern = 'studs'; d.symbols = [newSymbol(art, { plate: 'circle', size: 4 })] }, 'phobos')
+  mk('c_phobos_rope', (d) => { d.upper.profile = 'rope'; d.lower.profile = 'chain'; d.surface.pattern = 'studs'; d.symbols = [newSymbol(art, { plate: 'circle', size: 4 })] }, 'phobos')
   mk('d_gravis_hex', (d) => { d.surface.pattern = 'hex'; d.upper.detail = 'rivets'; d.lower.detail = 'rivets'; d.lower.plate = true; d.symbols = [newSymbol(art, { relief: 'round', height: 0.5, rotation: 30 })] }, 'gravis')
   mk('e_term_wear', (d) => { Object.assign(d.surface, { scratches: 25, dents: 6, bullets: 5, chips: 20 }); d.upper.profile = 'stepped'; d.lower.profile = 'channel'; d.lower.detail = 'rivets'; d.lower.detailSize = 0.4; d.symbols = [newSymbol(art, { relief: 'chisel', height: 0.7 })] }, 'terminator')
   mk('f_term_spikes', (d) => { d.surface.pattern = 'spikes'; d.surface.height = 0.8; d.surface.size = 2.2; d.upper.profile = 'flat'; d.upper.edge = 'teeth'; d.lower.profile = 'round'; d.lower.edge = 'scallop'; d.side = 'right' }, 'terminator')

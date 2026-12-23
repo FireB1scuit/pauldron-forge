@@ -2,13 +2,13 @@
 // nothing can float or drift; the hollow, gluing face and cut-outs are then
 // taken from the plain measured shape, so the fit never changes.
 import type { ManifoldToplevel, Manifold } from 'manifold-3d'
-import { artKey, type Art, type Design, type SymbolLayer, type Trim } from '../design'
+import { artKey, isCord, type Art, type Design, type SymbolLayer, type Trim } from '../design'
 import {
   CUT_CURVE, HINGE, clamp, localCoords, surfaceFor,
   type Frame, type Grid, type PadSurface, type V3,
 } from './surface'
 import {
-  LAYOUTS, STAMPED, STAMP_DETAILS, cov, detailAt, detailPeriod, edgeAt, hash, lattice, patternAt, profileAt, stamp,
+  LAYOUTS, STAMPED, STAMP_DETAILS, cordAt, cordPeriod, cov, detailAt, detailPeriod, edgeAt, hash, lattice, patternAt, profileAt, stamp,
 } from './patterns'
 import { ART_PX, MASK_N, reliefAt, sample, type ArtField } from './relief'
 
@@ -31,6 +31,7 @@ export interface BuiltPad {
 }
 
 const STRIDE = 9
+const FREE = new Set<string>(['circuit', 'cracks', 'hammered', 'hex', 'quilt', 'chainmail', 'weave', 'hazard', 'checker'])
 
 // ------------------------------------------------------------------ trim paths
 
@@ -233,8 +234,12 @@ export function computeHeights(d: Design, surf: PadSurface, g: Grid, fields: Fie
   const zL = (L.detailSize * per(L, map.lower)) / detailPeriod(L.detail, L.detailSize)
   const eU = map.upper.total / Math.max(1, Math.round(map.upper.total / U.edgeSize))
   const eL = map.lower.total / Math.max(1, Math.round(map.lower.total / L.edgeSize))
-  const runU = map.hasU && U.detail !== 'none' && !STAMP_DETAILS.has(U.detail)
-  const runL = map.hasL && L.detail !== 'none' && !STAMP_DETAILS.has(L.detail)
+  const cordU = isCord(U.profile), cordL = isCord(L.profile)
+  const fit = (path: Path, p: number) => path.total / Math.max(1, Math.round(path.total / p))
+  const cpU = fit(map.upper, cordPeriod(U.profile, map.wu)), cpL = fit(map.lower, cordPeriod(L.profile, map.wl))
+  const shapedU = !cordU && U.edge !== 'straight', shapedL = !cordL && L.edge !== 'straight'
+  const runU = map.hasU && !cordU && U.detail !== 'none' && !STAMP_DETAILS.has(U.detail)
+  const runL = map.hasL && !cordL && L.detail !== 'none' && !STAMP_DETAILS.has(L.detail)
   const reachU = (map.hasU ? U.edgeDepth : 0) + 0.8
   const cut = { a: 0, b: map.upper.total }
   if (U.crest > 0) { cut.a = U.crestFrom * map.upper.total; cut.b = U.crestTo * map.upper.total }
@@ -243,35 +248,37 @@ export function computeHeights(d: Design, surf: PadSurface, g: Grid, fields: Fie
     const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2]
     if (y < -0.4 || z < -2.4) continue
     const du = map.upperDist(y, z)
-    let hu = 0, cu = 0, hl = 0, cl = 0, det = 0
+    let hu = 0, cu = 0, hl = 0, cl = 0, du_ = 0, det = 0
     let lim = map.upperLimit(x, z), limL = map.wl
-    const nearU = du < lim + reachU, needS = nearU && (runU || U.edge !== 'straight' || U.crest > 0)
+    const nearU = du < lim + reachU, needS = nearU && (runU || cordU || shapedU || U.crest > 0)
     const su = needS ? project(map.upper, x, y, z) : 0
     if (map.hasU && nearU) {
-      if (U.edge !== 'straight') lim += U.edgeDepth * edgeAt(U.edge, su - map.upper.total / 2, eU)
-      if (U.block) {
+      if (shapedU) lim += U.edgeDepth * edgeAt(U.edge, su - map.upper.total / 2, eU)
+      if (U.block && !cordU) {
         const bx = 1.5 - (clamp(du - map.wu, 0, 1) * 0.2)
         if (z > dome.h * 0.6) lim = Math.max(lim, map.wu + Math.min(1, cov(bx - Math.abs(x), e)))
       }
       cu = cov(lim - du, e)
       const from = map.inset(x, z), base = map.upperLimit(x, z)
-      hu = U.height * profileAt(U.profile, (du - from) / (Math.max(lim, base) - from), base - from, e)
+      hu = U.height * (cordU
+        ? cordAt(U.profile, su - map.upper.total / 2, du - (from + base) / 2, base - from, cpU)
+        : profileAt(U.profile, (du - from) / (Math.max(lim, base) - from), base - from, e))
       if (runU && cu > 0) {
         const mid = (from + base) / 2
         const v = detailAt(U.detail, su - map.upper.total / 2, du - mid, base - from, zU, e) * cu
-        hu += U.detailHeight * v; det = v
+        du_ = U.detailHeight * v; det = v
       }
     }
     if (map.hasL && z < limL + L.edgeDepth + 0.6) {
-      const sl = runL || L.edge !== 'straight' ? project(map.lower, x, y, Math.max(z, 0)) - map.lower.total / 2 : 0
-      if (L.edge !== 'straight') limL += L.edgeDepth * edgeAt(L.edge, sl, eL)
+      const sl = runL || cordL || shapedL ? project(map.lower, x, y, Math.max(z, 0)) - map.lower.total / 2 : 0
+      if (shapedL) limL += L.edgeDepth * edgeAt(L.edge, sl, eL)
       if (L.plate) {
         const inX = L.plateWidth / 2 - Math.abs(g.s[i]) - Math.max(0, z - map.wl) * 0.35
         limL = Math.max(limL, map.wl + L.plateRise * cov(inX, e))
       }
       cl = cov(limL - z, e)
       const q = z / Math.max(limL, map.wl)
-      hl = L.height * profileAt(L.profile, q, map.wl, e)
+      hl = L.height * (cordL ? cordAt(L.profile, sl, z - map.wl / 2, map.wl, cpL) : profileAt(L.profile, q, map.wl, e))
       if (L.flare > 0) hl += L.flare * Math.pow(clamp(1 - z / map.wl, 0, 1), 1.6)
       if (runL && cl > 0 && z > 0) {
         const clear = L.plate ? 1 - cov(L.plateWidth / 2 + 0.15 - Math.abs(g.s[i]), e) : 1
@@ -284,11 +291,14 @@ export function computeHeights(d: Design, surf: PadSurface, g: Grid, fields: Fie
       const c = cov(b, e)
       if (c > 0) { hl = Math.max(hl, L.plateHeight + (map.hasL ? L.height : 0)) * c + hl * (1 - c); cl = Math.max(cl, c) }
     }
-    let v = hu * cu * (1 - cl) + hl * cl
+    // where two bands meet they merge into one corner; rope and chain stop at the lower trim instead
+    let v = cordU || cordL || L.detailHeight < 0 ? (hu * cu) * (1 - cl) + hl * cl : Math.max(hu * cu, hl * cl)
+    v += du_ * (1 - cl)
     let tw = Math.max(cu, cl)
     if (U.crest > 0 && du < U.crestWidth + 0.3) {
       const from = map.inset(x, z)
-      const c = cov(U.crestWidth + from - du, e) * cov(su - cut.a, e) * (cut.b >= map.upper.total - 0.01 ? 1 : cov(cut.b - su, e))
+      const end = (room: number, open: boolean) => { const q = 1 - clamp(room / Math.min(1.4, U.crest), 0, 1); return open ? 1 : Math.sqrt(1 - q * q) }
+      const c = cov(U.crestWidth + from - du, Math.max(e, U.crest * 0.16)) * end(su - cut.a, U.crestFrom <= 0) * end(cut.b - su, U.crestTo >= 1)
       v += U.crest * c; tw = Math.max(tw, c)
     }
     h[i] = v
@@ -299,9 +309,11 @@ export function computeHeights(d: Design, surf: PadSurface, g: Grid, fields: Fie
   // --- surface pattern, on the panel only
   const flatPos = (i: number): [number, number] => {
     const r = (S.rotation * Math.PI) / 180, cos = Math.cos(r), sin = Math.sin(r)
-    const s = g.s[i], t = g.t[i] - (LAYOUTS.has(S.pattern) ? layoutMid : map.wl)
+    const [s, t] = free ? localCoords(middle, pos, nrm, i * 3) : [g.s[i], g.t[i] - (LAYOUTS.has(S.pattern) ? layoutMid : map.wl)]
     return [s * cos - t * sin, s * sin + t * cos]
   }
+  // patterns without rows spread out evenly from the middle of the pad; the rest run level with the bottom trim
+  const free = FREE.has(S.pattern), middle = surf.frameAt(surf.centre.p)
   const layoutMid = surf.unroll(0, dome.h * 0.46)[1]
   const carve = clamp(S.height, -(spec.wall - MIN_WALL), 2)
   if (S.pattern !== 'smooth' && carve !== 0 && !STAMPED.has(S.pattern)) {
@@ -368,7 +380,7 @@ export function computeHeights(d: Design, surf: PadSurface, g: Grid, fields: Fie
 
   // --- rivets and other separate pieces along the trims
   const stud = (t: Trim, path: Path, upper: boolean, skip?: (p: V3) => boolean) => {
-    if (t.profile === 'none' || !STAMP_DETAILS.has(t.detail) || t.detailHeight === 0) return
+    if (t.profile === 'none' || isCord(t.profile) || !STAMP_DETAILS.has(t.detail) || t.detailHeight === 0) return
     const art = t.detail === 'icon' ? fields(t.detailArt) : undefined
     if (t.detail === 'icon' && !art) return
     const r = Math.min(t.detailSize, t.width * 1.1) / 2
@@ -377,8 +389,9 @@ export function computeHeights(d: Design, surf: PadSurface, g: Grid, fields: Fie
     let n = Math.max(1, Math.round(room / Math.max(t.detailGap, r * 2.05)))
     if (n % 2) n++ // an even count of gaps keeps one piece in the exact centre
     for (let k = 0; k <= n; k++) {
-      const at = along(path, inset + (room * k) / n)
+      const s = inset + (room * k) / n, at = along(path, s)
       if (skip?.(at)) continue
+      if (upper && U.crest > 0 && s > cut.a - r * 1.5 && s < cut.b + r * 1.5) continue // the crest takes this stretch
       stampAt(at, t.detail, r, t.detailHeight, art, upper ? [0, 1, 0] : [0, 0, 1])
     }
   }
@@ -413,6 +426,8 @@ export function computeHeights(d: Design, surf: PadSurface, g: Grid, fields: Fie
   // --- battle damage goes over everything
   if (S.scratches || S.dents || S.bullets || S.chips) wear(d, surf, g, map, h, e)
 
+  soften(h, 1, g)
+  soften(w, 3, g)
   const lo = -(spec.wall - MIN_WALL)
   let clipped = false
   for (let i = 0; i < N; i++) {
@@ -421,6 +436,18 @@ export function computeHeights(d: Design, surf: PadSurface, g: Grid, fields: Fie
   }
   if (clipped) warnings.push(`Carving was limited so the wall stays at least ${MIN_WALL} mm thick.`)
   return { h, w, warnings }
+}
+
+/** Blend each point with its neighbours (1-2-1), so walls crossing the grid at an angle don't look stepped. */
+function soften(a: Float32Array, n: number, { nu, nv }: Grid) {
+  const t = new Float32Array(a.length)
+  for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) for (let c = 0; c < n; c++) {
+    const o = (j * nu + i) * n + c
+    t[o] = i && i < nu - 1 ? (a[o - n] + 2 * a[o] + a[o + n]) / 4 : a[o]
+  }
+  const row = nu * n
+  for (let j = 0; j < nv; j++) for (let k = 0, o = j * row; k < row; k++, o++)
+    a[o] = j && j < nv - 1 ? (t[o - row] + 2 * t[o] + t[o + row]) / 4 : t[o]
 }
 
 function wear(d: Design, surf: PadSurface, g: Grid, map: TrimMap, h: Float32Array, e: number) {

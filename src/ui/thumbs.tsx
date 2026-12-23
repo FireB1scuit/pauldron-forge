@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
-import type { Detail, EdgeCut, Pattern, Profile } from '../design'
-import { cov, detailAt, detailPeriod, edgeAt, lattice, patternAt, profileAt, stamp, STAMPED, STAMP_DETAILS } from '../geometry/patterns'
+import { isCord, type Detail, type EdgeCut, type Pattern, type Profile } from '../design'
+import { cordAt, cordPeriod, cov, detailAt, detailPeriod, edgeAt, lattice, patternAt, profileAt, stamp, STAMPED, STAMP_DETAILS } from '../geometry/patterns'
 
 /** Lights a small height map so a button shows the real shape it makes. */
 function Relief({ w, h, mm, f, k }: { w: number; h: number; mm: number; f: (x: number, y: number) => number; k: string }) {
@@ -51,7 +51,7 @@ export function TrimThumb({ profile = 'flat', edge = 'straight', detail = 'none'
     if (t < 0) return -0.5
     const lim = w + (edge === 'straight' ? 0 : 0.55 * edgeAt(edge, x, 1.1))
     const c = cov(lim - t, 0.09)
-    let v = profile === 'none' ? 0 : height * profileAt(profile, t / lim, w, 0.09) * c
+    let v = profile === 'none' ? 0 : isCord(profile) ? 0.5 * cordAt(profile, x, t - w / 2, w, cordPeriod(profile, w)) : height * profileAt(profile, t / lim, w, 0.09) * c
     if (STAMP_DETAILS.has(detail)) {
       const s = Math.round(x / 1.5) * 1.5, d = detail === 'icon' ? 'rivets' : detail
       v += 0.34 * (detail === 'icon' ? star(x - s, t - w / 2, 0.6) : stamp(d, x - s, t - w / 2, 0.44, 0.08))

@@ -32,11 +32,14 @@ export interface SymbolLayer {
   hidden: boolean
 }
 
-export type Profile = 'none' | 'flat' | 'round' | 'bevel' | 'stepped' | 'channel' | 'double' | 'slope'
+export type Profile = 'none' | 'flat' | 'round' | 'bevel' | 'stepped' | 'channel' | 'double' | 'slope' | 'rope' | 'chain'
 export type EdgeCut = 'straight' | 'crenel' | 'teeth' | 'scallop'
 export type Detail =
   | 'none' | 'rivets' | 'bolts' | 'spikes' | 'squares' | 'diamonds' | 'icon'
-  | 'rope' | 'chain' | 'hazard' | 'chevrons' | 'meander' | 'runes' | 'notches'
+  | 'hazard' | 'chevrons' | 'meander' | 'runes' | 'notches'
+
+/** Trims that sit straight on the pad with no band under them, so nothing else can decorate them. */
+export const isCord = (p: Profile) => p === 'rope' || p === 'chain'
 
 export interface Trim {
   profile: Profile
@@ -106,18 +109,18 @@ export interface Design {
 export const icon = (name: string): Art => ({ kind: 'icon', name })
 
 const plainTrim: Trim = {
-  profile: 'flat', width: 1, height: 0.3,
+  profile: 'none', width: 1, height: 0.3,
   edge: 'straight', edgeSize: 1, edgeDepth: 0.4,
-  detail: 'none', detailSize: 0.6, detailGap: 1.7, detailHeight: 0.28, detailArt: icon('skull-crossed-bones'),
+  detail: 'none', detailSize: 0.6, detailGap: 1.7, detailHeight: 0.28, detailArt: icon('fleur-de-lys'),
 }
 
-/** Factory trim for each pad type, as on the plain kit parts. */
+/** Every pad starts blank. The widths are what each kit's own trim uses, ready for when one is added. */
 export function padDefaults(pad: PadType): { upper: UpperTrim; lower: LowerTrim } {
-  const trim: Trim = pad === 'terminator' ? { ...plainTrim, profile: 'none', width: 1.2 } : { ...plainTrim }
+  const trim: Trim = { ...plainTrim, width: pad === 'terminator' ? 1.2 : 1 }
   return {
     upper: {
       ...trim, width: pad === 'gravis' ? 1.7 : trim.width,
-      crest: 0, crestWidth: 0.9, crestFrom: 0.3, crestTo: 1, block: pad === 'gravis',
+      crest: 0, crestWidth: 0.9, crestFrom: 0.3, crestTo: 1, block: false,
     },
     lower: {
       ...trim, flare: 0, plate: false, plateWidth: 3, plateRise: 0.6, plateHeight: 0.25,
@@ -126,8 +129,14 @@ export function padDefaults(pad: PadType): { upper: UpperTrim; lower: LowerTrim 
   }
 }
 
+/** The plain band moulded on the kit part (terminators have none). */
+export function kitTrim(d: Design): Design {
+  if (d.pad === 'terminator') return d
+  return { ...d, upper: { ...d.upper, profile: 'flat', block: d.pad === 'gravis' }, lower: { ...d.lower, profile: 'flat' } }
+}
+
 export const DEFAULT_SURFACE: Surface = {
-  pattern: 'smooth', size: 1.4, height: 0.25, rotation: 0, margin: 0.15, art: icon('skull-crossed-bones'),
+  pattern: 'smooth', size: 1.4, height: 0.25, rotation: 0, margin: 0.15, art: icon('fleur-de-lys'),
   scratches: 0, dents: 0, bullets: 0, chips: 0, wearDepth: 0.2, seed: 1,
 }
 
@@ -162,6 +171,6 @@ export function artKey(a: Art): string {
 export function artsIn(d: Design): Art[] {
   const out = d.symbols.filter((s) => !s.hidden).map((s) => s.art)
   if (d.surface.pattern === 'icon') out.push(d.surface.art)
-  for (const t of [d.upper, d.lower]) if (t.profile !== 'none' && t.detail === 'icon') out.push(t.detailArt)
+  for (const t of [d.upper, d.lower]) if (t.profile !== 'none' && !isCord(t.profile) && t.detail === 'icon') out.push(t.detailArt)
   return out
 }
