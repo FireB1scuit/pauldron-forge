@@ -11,7 +11,7 @@ const work = async () => {
   await p.goto(url); await p.waitForSelector('.canvas[data-ready=true]')
   for (let j; (j = jobs.shift());) {
     await p.locator('.pads button', { hasText: j.pad }).click()
-    await p.evaluate((j) => { const f = window.forge; f.store.getState().change((d) => { const x = f.looks[0].apply(d), o = j.design ?? {}; return { ...x, ...o, upper: { ...x.upper, ...o.upper }, lower: { ...x.lower, ...o.lower }, surface: { ...x.surface, ...o.surface }, symbols: [] } }) }, j)
+    await p.evaluate((j) => { const f = window.forge; f.store.getState().change((d) => { const x = f.looks[0].apply(d), o = j.design ?? {}; return { ...x, ...o, upper: { ...x.upper, ...o.upper }, lower: { ...x.lower, ...o.lower }, surface: { ...x.surface, ...o.surface }, symbols: (j.symbols ?? []).map((s, i) => ({ id: 'c' + i, x: 0, y: 0, size: 5.4, stretch: 1, rotation: 0, flip: false, relief: 'bevel', height: 0.35, soft: 0.15, weight: 0, gap: 0.25, plate: 'none', plateSize: 1.25, plateHeight: 0.2, hidden: false, ...s })) } }) }, j)
     await p.waitForFunction(() => { const f = window.forge, s = f.built.getState(); return !s.busy && s.quality === 'fine' && s.design === f.store.getState().design })
     if (j.view) { await p.getByRole('button', { name: j.view, exact: true }).click(); await p.waitForTimeout(700) }
     if (j.dir) await p.evaluate((j) => window.forge.viewer.lookFrom(j.dir, j.at, j.dist), j)

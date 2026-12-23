@@ -6,6 +6,7 @@ export type PadType = 'tacticus' | 'phobos' | 'gravis' | 'terminator'
 export type Art =
   | { kind: 'icon'; name: string }
   | { kind: 'mark'; name: string }
+  | { kind: 'chapter'; name: string }
   | { kind: 'text'; text: string; font: string }
   | { kind: 'image'; id: string; name: string; data: string; invert: boolean; threshold: number; depth: boolean }
 

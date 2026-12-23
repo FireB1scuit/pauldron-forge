@@ -37,6 +37,8 @@ If the **deploy** job fails with "GitHub Pages is switched off", that setting is
 ## Credits
 
 - Symbols: [game-icons.net](https://game-icons.net) and its artists, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Credit them if you share or sell prints that use them.
+- Chapter symbols (`src/art/chapters.json`): adapted from [Certseeds/wh40k-icon](https://github.com/Certseeds/wh40k-icon) (drawings by shitake, farvig and 夜行漫记) and game-icons.net, licensed [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), so not for selling prints. Every line and gap was widened for resin printing. The "redrawn from written descriptions" group is this project's own interpretation, not official artwork. `tools/chapters` rebuilds the file.
+- Chapter names and badges are trademarks of Games Workshop. This is an unofficial fan project.
 - Typefaces: [Fontsource](https://fontsource.org), SIL Open Font License.
 - Solid modelling: [Manifold](https://github.com/elalish/manifold). 3D view: [three.js](https://threejs.org).
 

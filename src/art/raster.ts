@@ -1,7 +1,7 @@
 // Draws any artwork into the fixed-size mask the relief builder works from.
 import type { Art } from '../design'
 import { ART_PX, MASK_N, type Mask } from '../geometry/relief'
-import { FONTS, artSvg, loadIcons } from './library'
+import { FONTS, artSvg, loadChapters, loadIcons } from './library'
 
 const loadImage = (src: string) => new Promise<HTMLImageElement>((ok, no) => {
   const im = new Image()
@@ -38,7 +38,8 @@ const alphaOf = (g: CanvasRenderingContext2D): Mask => {
 
 export async function rasterise(a: Art): Promise<Mask> {
   if (a.kind === 'icon') await loadIcons()
-  if (a.kind === 'icon' || a.kind === 'mark') {
+  if (a.kind === 'chapter') await loadChapters()
+  if (a.kind === 'icon' || a.kind === 'mark' || a.kind === 'chapter') {
     const svg = artSvg(a)
     if (!svg) throw new Error(`There is no symbol called “${a.name}”.`)
     const big = svg.replace('<svg ', '<svg width="512" height="512" ')

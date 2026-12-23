@@ -1,0 +1,214 @@
+# Badges put together from their written descriptions, because no open drawing exists.
+# Name | part x y size turn flags ; ...    (percent of the badge; y is up; turn is clockwise)
+# Later parts sit on top with a thin gap round them. "cut" removes the part instead, "f" mirrors it.
+Adulators | skull ; halo 0 20 32 0 cut
+Angel Guard | wings 0 8 ; shield 0 -8 46
+Angels Excelsis | wings ; w:human_imperium/astartes_chapters/dark-hunters 0 0 90
+Angels Numinous | halo ; skull 0 0 50
+Angels Porphyr | wings ; mask 0 -6 46
+Angels Redeemed | wings ; sword
+Angels Resplendent | g:angel-wings
+Angels Revenant | g:burning-skull
+Angels Sanguine | wings ; skull 0 -4 58
+Angels of Damnation | burst ; wings 0 10 92 ; mask 0 -14 46
+Angels of Doom | sword ; skull 0 4 62
+Angels of Fire | wings ; g:fire 0 0 66
+Angels of Fury | g:liberty-wing 12 12 86 ; skull -20 -14 54
+Angels of Penance | wings ; sword 0 0 100 180
+Angels of Repentance | wings ; g:robe 0 4 80 ; sword 0 -22 56 180
+Aquiloan Brotherhood | aquila ; ultra 0 0 38 180
+Astral Castellans | g:crossed-swords ; star8 0 40 24 ; star8 0 -40 24 ; star8 40 0 24 ; star8 -40 0 24
+Astral Fists | g:mailed-fist
+Astral Hawks | ring ; hawk 0 0 60
+Astral Hounds | g:hound
+Atlantian Spears | trident
+Auric Paladins | wings ; blob 0 -6 62
+Auric Patricians | skull
+Black Consuls | g:eagle-head 0 0 100 0 f
+Black Guard | ring ; disc 0 0 74 ; bolt 0 0 92 20 cut
+Black Inculpators | sword
+Black Talons | g:bird-claw
+Black Vipers | g:bestial-fangs
+Black Vultures | g:vulture
+Blazoned Legion | fleur 0 0 100 180
+Blood Dragons | dragon 6 8 88 ; blob -34 -38 24
+Blood Knights | g:crossed-swords 0 0 100 180
+Blood Scythes | g:scythe ; blob 20 -16 30
+Brazen Annihilators | burst ; skull 0 0 54
+Brazen Consuls | skull ; star4 0 20 30 0 cut
+Brazen Minotaurs | bull
+Brazen Skulls | skull
+Brotherhood of a Thousand | disc ; text:M 0 0 58 0 cut
+Castellans of the Rift | g:crossed-chains ; skull 0 0 54
+Celebrants | wings ; star5 0 0 62
+Celestial Guard | shield 0 0 86 ; g:crossed-axes
+Champions of Thanatos | scythes ; wings 0 8 84 ; mask 0 0 38
+Clementine Knights | g:orange
+Contenders | fist
+Covenant of Fire | g:burning-book
+Cowled Wardens | g:cowled
+Crimson Castellans | g:white-tower ; skull 0 -8 50
+Crimson Guard | g:crossed-axes
+Crimson Knights | sword ; blob 28 12 28 ; blob -28 12 28 ; blob 22 -24 20 ; blob -22 -24 20
+Crimson Paladins | skull ; maltese 0 20 28 0 cut
+Crimson Raptors | hawk
+Crimson Sabres | g:crossed-sabres 0 -10 84 ; mask 0 34 32
+Crimson Scions | maltese ; mask 0 0 46
+Crimson Shades | ring 0 0 62 ; mask 0 0 38 ; bolt 37 37 46 45 ; bolt -37 37 46 -45 ; bolt 37 -37 46 135 ; bolt -37 -37 46 -135
+Cruor Blades | g:crossed-swords ; blob 0 0 60
+Crusaders | w:human_imperium/adeptus-ministorum ; mask 0 17 32
+Dark Brotherhood | maltese ; mask 0 0 46
+Dark Crusaders | w:human_imperium/astartes_chapters/avenging-sons
+Dark Eagles | w:human_imperium/astartes_chapters/eagle-warriors
+Dark Hands | w:human_imperium/astartes_legion/iron-hands
+Dark Krakens | g:giant-squid
+Darkspires | g:stone-tower
+Death Knights | skull ; maltese 0 20 28 0 cut
+Doom Warriors | wings 0 8 100 180 ; skull 0 6 52 ; bolt 0 -36 40
+Dragon Lords | g:wyvern
+Emperor's Hands | w:human_imperium/astartes_legion/iron-hands
+Emperor's Hawks | g:liberty-wing
+Emperor's Scythes | scythes
+Emperor's Shadows | disc 10 18 60 ; g:bonsai-tree 0 -6 92
+Emperor's Shields | shield ; skull 0 4 56 0 cut
+Emperor's Storm | w:human_imperium/astartes_chapters/necropolis-hawks
+Emperor's Swords | g:crossed-swords ; skull 0 0 52
+Emperor's Warbringers | g:crossed-swords 0 0 100 180
+Emperor's Wolves | wolf
+Excoriators | w:human_imperium/astartes_legion/imperial-fists-preheresy-1
+Exemplars | bar ; bolt -13 0 84 ; bolt 13 0 84 0 f
+Farstalkers | g:semi-closed-eye
+Fire Angels | w:human_imperium/astartes_chapters/avenging-sons
+Fire Lords | g:fire-punch
+Flame Eagles | w:human_imperium/astartes_chapters/fire-hawks
+Flesh Eaters | g:fangs
+Fulminators | wings ; bolt 0 0 88
+Golden Gryphons | g:griffin-symbol
+Golden Halos | halo ; disc 0 0 42
+Gorgons | g:snake 0 34 38 ; g:snake -32 20 38 -50 ; g:snake 32 20 38 50 f ; skull 0 -18 64
+Grief Bringers | skull 0 -4 78 ; sword 0 4 100 180
+Griffon Lords | g:griffin-symbol
+Guardians of Celeres | mask 0 0 46 ; text:Σ 38 0 50 ; text:Σ -38 0 50 0 f
+Halo Dragons | g:wyvern 0 -8 86 ; ring 0 38 24
+Hammers of Dorn | g:thor-fist
+Hammers of Retribution | g:thor-hammer ; g:thor-hammer 0 0 100 0 f
+Harbingers | halo ; sword 0 0 100 -135
+Hawk Lords | w:human_imperium/astartes_legion/raven-guard
+Helion Legion | burst ; star4 0 0 92
+Heralds of Ultramar | wings ; burst 0 0 54
+Heralds of Vengeance | g:reaper-scythe
+Honoured Sons | aquila 0 8 88 ; mask 0 -36 34
+Hospitallers | maltese
+Howling Griffons | g:griffin-symbol
+Imperial Castellans | g:sword-brandish
+Imperial Harbingers | g:burning-skull
+Imperial Hawks | aquila ; mask 0 2 34
+Imperial Paladins | maltese ; mask 0 0 46
+Imperial Stars | triangle 0 -4 84 ; star5 0 38 32 ; star5 38 -34 32 ; star5 -38 -34 32
+Imperial Talons | g:bird-claw
+Imperius Reavers | ultra
+Inceptors | ultra ; text:I 0 0 104
+Iron Champions | halo ; skull 0 0 50
+Iron Crusaders | halo ; disc 0 0 56 ; maltese 0 0 46 20 cut
+Iron Fists | g:mailed-fist
+Iron Hawks | hawk
+Iron Hounds | g:hound
+Iron Ravens | w:human_imperium/astartes_legion/raven-guard
+Iron Scepters | fitchy
+Iron Snakes | g:snake-spiral
+Iron Talons | ring ; g:bird-claw 0 0 60
+Jade Scorpions | g:scorpion
+Knights of Byzantium | g:seahorse
+Knights of Dorn | ring ; skull 0 0 62
+Knights of Eternity | text:I ; disc 0 0 60 0 cut ; ring 0 0 56 ; mask 0 0 34
+Knights of Gryphonne | g:griffin-symbol
+Legion of Night | burst4 ; star5 0 0 86 ; star5 0 0 62 0 cut ; star5 0 0 42
+Liberators | hawk
+Lion Warriors | g:lion
+Mantis Warriors | g:praying-mantis
+Marauders | g:small-fire ; sword 0 6 100
+Marines August | text:Λ 0 8 88 ; text:Λ 0 -8 88 180 ; mask 0 0 42
+Marines Errant | g:falling-star
+Marines Exemplar | burst 0 10 90 ; skull 0 -8 74
+Marines Malevolent | bolt -8 -14 74 ; g:liberty-wing 16 26 66
+Masters of Protelus | g:battle-axe
+Mentors | w:human_imperium/astartes_chapters/raptors
+Mentors (owl) | g:owl
+Metamarines | halo ; disc 0 0 60 ; mask 0 0 42 0 cut
+Mortifactors | skull
+Nemesis Chapter | skull
+Night Swords | w:human_imperium/astartes_legion/dark_angels/dark-angels-ravenwing
+Night Watch | g:candle-skull
+Nova Wings | halo 0 0 84 ; wings 0 0 100 180 ; mask 0 0 44
+Obsidian Jaguars | panther
+Omega Marines | ultra 0 0 100 180 ; skull 0 -4 50
+Patriarchs of Ulixis | skull ; ultra 0 20 26 0 cut
+Penitents | wings ; g:cowled 0 18 46 ; sword 0 -22 60 180
+Praetors of Orpheus | shield ; burst 0 4 60 0 cut
+Praetors of Ultramar | ultra ; mask 0 -8 42
+Rainbow Warriors | wings ; bolt 0 0 96
+Raven's Watch | w:human_imperium/astartes_legion/raven-guard-5
+Reclaimers | ring ; skull 0 0 62
+Red Dragons | g:spiked-dragon-head
+Red Hunters | w:human_imperium/inquisition-02 ; mask 0 0 34
+Red Legion | g:burning-skull
+Red Seraphs | g:holy-grail
+Red Templars | fleur
+Red Wings | w:chaos/legions/emperors-children-1
+Red Wolves | wolf
+Relictors | skull
+Revilers | skull ; bolt 0 0 110 20 cut
+Rift Cobras | g:bestial-fangs
+Rift Stalkers | w:human_imperium/astartes_legion/raven-guard
+Sable Knights | blob 0 22 52 ; blob -26 -22 52 ; blob 26 -22 52
+Scar Lords | skull ; bolt -26 0 90 20 cut ; bolt 26 0 90 -20 cut
+Scions of Iron | w:human_imperium/adeptus-mechanicus
+Shadow Wolves | w:human_imperium/astartes_legion/space-wolves-preheresy
+Silver Eagles | aquila
+Silver Guard | sword 0 -40 90 90 ; sword 28 6 90 -30 ; sword -28 6 90 -150 ; mask 0 -6 32
+Skull Bearers | skull
+Sky Sentinels | skull 0 0 74 ; sword 0 0 100 -45
+Solar Hawks | hawk
+Sons of Dorn | w:human_imperium/astartes_legion/imperial-fists
+Sons of Helios | g:sun
+Sons of Jaghatai | crescent
+Sons of Orar | ultra 0 0 100 180
+Sons of Sanguinius | wings ; w:human_imperium/astartes_chapters/blood-drinkers 0 -4 80
+Space Sharks | g:shark-jaws
+Storm Callers | bolt
+Storm Falcons | aquila 0 10 84 ; bolt 34 -28 48 ; bolt -34 -28 48 0 f
+Storm Hawks | hawk 12 10 80 ; bolt -34 -26 48 20
+Storm Reapers | w:human_imperium/astartes_chapters/dark-hunters ; bolt 36 -16 56 ; bolt -36 -16 56 0 f
+Storm Wardens | shield ; bolt 0 2 100
+Storm Warriors | sword ; bolt 26 -14 62 ; bolt -26 -14 62 0 f
+Storm Wings | bolt 34 8 60 60 ; bolt -34 8 60 -60 f ; bolt 30 -14 44 80 ; bolt -30 -14 44 -80 f ; mask 0 0 46
+Stormwatchers | g:gauntlet
+Taurans | bull
+Tempest Guard | wings ; shield 0 -8 56 ; halo 0 36 28
+The Nameless | bolt
+The Reborn | ultra 0 0 100 180 ; mask 0 -4 46
+Tiger Claws | panther
+Tigers Argent | g:tiger-head
+Valedictors | wings ; text:V 0 0 72
+Venerators of Osiron | w:human_imperium/astartes_chapters/dark-hunters ; bolt 36 0 60 ; bolt -36 0 60 0 f
+Victors | frame ; text:V 0 0 92
+Vorpal Swords | g:crossed-swords 0 -8 86 ; mask 0 34 30
+War Bearers | g:crossed-axes
+Warmongers | skull 0 -4 78 ; sword 0 4 100 180
+Warrior Adepts | hawk
+Warriors Tempest | star6 0 -14 78 ; disc 0 -14 34 0 cut ; mask 0 38 36
+White Consuls | g:eagle-head 0 0 100 0 f
+White Minotaurs | bull
+White Panthers | panther
+Wolfspear | spear 0 0 116 145 ; spear 0 0 116 -145 ; w:human_imperium/astartes_legion/space_wolves/space-wolves-the-rune-wolf 0 0 72
+Yellow Jackets | g:wasp-sting
+
+# Drawings from the icon set whose finest parts would not print, rebuilt more boldly.
+[Chapters]
+Absolvers | w:human_imperium/astartes_chapters/absolvers 0 0 100 0 fill ; w:human_imperium/astartes_legion/raven-guard 0 26 44 0 cut
+Angels Vermillion | wings ; blob 0 0 76 ; mask 0 -18 36
+Charnel Guard | w:human_imperium/astartes_chapters/charnel-guard ; mask 0 16 32
+Doom Eagles | w:human_imperium/astartes_chapters/doom-eagles ; mask 0 20 32
+Emperor's Spears | trident ; mask 0 -18 46
+Executioners | shield ; w:human_imperium/astartes_chapters/dark-hunters 0 4 78 0 cut
+Soul Drinkers | g:laurels ; w:human_imperium/astartes_chapters/libators 0 0 58 0 fill

@@ -3,7 +3,7 @@ import {
   isChain, newDesign, padDefaults, type Art, type Detail, type EdgeCut, type LowerTrim, type PadType, type Pattern, type PlateShape,
   type Profile, type Relief, type Trim, type UpperTrim,
 } from '../design'
-import { artLabel } from '../art/library'
+import { CHAPTER_MIN, artLabel } from '../art/library'
 import { build, useBuilt } from '../builder'
 import { MIN_WALL } from '../geometry/build'
 import { STAMP_DETAILS } from '../geometry/patterns'
@@ -26,10 +26,14 @@ const PADS: [PadType, string, string][] = [
   ['gravis', 'Gravis', 'Wider, hanging tab'], ['terminator', 'Terminator', 'Tallest, hanging tab'],
 ]
 
+/** Chapter symbols start with a tight bevel, so their narrow parts stand as tall as the rest. */
+const CRISP = 0.15
+
 function ArtPicker({ art, on, label }: { art: Art; on: (a: Art) => void; label: string }) {
   const [open, setOpen] = useState(false)
   return <>
     <button className="artpick" onClick={() => setOpen(true)}><ArtPreview art={art} /><span>{label}<b>{artLabel(art)}</b></span><em>Change</em></button>
+    {art.kind === 'chapter' && <p className="hint">Chapter symbols need about {CHAPTER_MIN} mm to print cleanly. A simpler symbol works better when it is repeated this small.</p>}
     {open && <Library title={label} onPick={on} onClose={() => setOpen(false)} />}
   </>
 }
@@ -186,8 +190,8 @@ export function SymbolsPanel() {
   const set = (p: Parameters<typeof edit.symbol>[1]) => s && edit.symbol(s.id, p)
   return <>
     <button className="primary wide" onClick={() => setAdding(true)}>Add a symbol</button>
-    {adding && <Library title="Add a symbol" onPick={(a) => edit.addSymbol(a, a.kind === 'image' && a.depth ? { relief: 'depth' } : {})} onClose={() => setAdding(false)} />}
-    {swapping && s && <Library title="Swap symbol" onPick={(art) => set({ art, relief: s.relief === 'depth' ? 'bevel' : s.relief })} onClose={() => setSwapping(false)} />}
+    {adding && <Library title="Add a symbol" onPick={(a) => edit.addSymbol(a, a.kind === 'image' && a.depth ? { relief: 'depth' } : a.kind === 'chapter' ? { soft: CRISP } : {})} onClose={() => setAdding(false)} />}
+    {swapping && s && <Library title="Swap symbol" onPick={(art) => set({ art, relief: s.relief === 'depth' ? 'bevel' : s.relief, ...(art.kind === 'chapter' ? { soft: Math.min(s.soft, CRISP) } : {}) })} onClose={() => setSwapping(false)} />}
     {d.symbols.length === 0 && <p className="empty">No symbols yet. Pick from over 4,000, type letters or numbers, or use your own picture. Then drag it into place on the pad.</p>}
     {d.symbols.length > 0 && <ul className="layers">{d.symbols.slice().reverse().map((x) => (
       <li key={x.id} aria-current={x.id === sel}>
@@ -216,7 +220,7 @@ export function SymbolsPanel() {
         <Slider label="Clear space" value={s.gap} min={0} max={1.5} on={(gap) => set({ gap })} hint="Keeps the surface pattern away from the symbol." />
       </Section>
       <Section title="Placement">
-        <Slider label="Size" value={s.size} min={1} max={12} on={(size) => set({ size })} />
+        <Slider label="Size" value={s.size} min={1} max={12} on={(size) => set({ size })} hint={s.art.kind === 'chapter' && s.size < CHAPTER_MIN ? `Below ${CHAPTER_MIN} mm the finest lines of this symbol may not print.` : undefined} />
         <Slider label="Turn" value={s.rotation} min={-180} max={180} step={1} unit="°" on={(rotation) => set({ rotation })} />
         <Slider label="Across" value={s.x} min={-6} max={6} on={(x) => set({ x })} />
         <Slider label="Up" value={s.y} min={-4.5} max={6} on={(y) => set({ y })} />

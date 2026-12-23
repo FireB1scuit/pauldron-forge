@@ -22,8 +22,15 @@ let d = await design()
 ok('opens on a blank pad', d.upper.profile === 'none' && d.lower.profile === 'none' && d.surface.pattern === 'smooth' && !d.symbols.length)
 const blank = await volume(); await shot('blank')
 
+// chapters open first; pick one, and find one by searching
+await step('Symbols'); await click('Add a symbol'); await p.waitForSelector('.shelf section button')
+ok('window opens on Chapters', await p.locator('.library nav button').first().innerText() === 'Chapters' && await p.locator('.library nav [aria-current=true]').innerText() === 'Chapters', await p.locator('.shelf section button').count() + ' symbols'); await shot('chapters')
+await click('Ultramarines'); await settle(); ok('chapter symbol raises the pad', await volume() > blank + 0.5, (await volume() - blank).toFixed(2) + ' mm³'); await shot('chapter')
+await click('Swap'); await p.getByLabel('Search symbols').fill('black templ'); await click('Black Templars'); await settle(); ok('search finds a chapter', (await design()).symbols[0].art.name === 'Black Templars')
+await p.getByRole('button', { name: 'Remove', exact: true }).click(); await settle()
+
 // letters
-await step('Symbols'); await click('Add a symbol'); await click('Letters')
+await click('Add a symbol'); await click('Letters')
 await p.getByLabel('Letters or numbers').fill('IX'); await click('Use these letters'); await settle()
 ok('letters raise the pad', await volume() > blank + 0.5, (await volume() - blank).toFixed(2) + ' mm³'); await shot('letters')
 await click('Undo'); await settle(); ok('undo removes them', (await design()).symbols.length === 0 && Math.abs(await volume() - blank) < 0.01)

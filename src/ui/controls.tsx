@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { artKey, type Art } from '../design'
-import { artLabel, artSvg, iconNames, loadIcons } from '../art/library'
+import { artLabel, artSvg, chapterList, iconNames, loadChapters, loadIcons } from '../art/library'
 import { useForge } from '../store'
 
 export function Slider({ label, value, min, max, step = 0.05, unit = 'mm', on, hint }: {
@@ -78,8 +78,15 @@ export function useIcons() {
   return ok
 }
 
+/** True once the chapter badges have loaded. */
+export function useChapters() {
+  const [ok, set] = useState(chapterList().length > 0)
+  useEffect(() => { if (!ok) void loadChapters().then(() => set(true)) }, [ok])
+  return ok
+}
+
 export function ArtPreview({ art }: { art: Art }) {
-  useIcons()
+  useIcons(); useChapters()
   if (art.kind === 'image') return <span className="art"><img src={art.data} alt="" className={art.invert ? 'inv' : ''} /></span>
   if (art.kind === 'text') return <span className="art text" style={{ fontFamily: `"${art.font}"` }}>{art.text.slice(0, 3)}</span>
   return <span className="art" key={artKey(art)} title={artLabel(art)} dangerouslySetInnerHTML={{ __html: artSvg(art) ?? '' }} />
