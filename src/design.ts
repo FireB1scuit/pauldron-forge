@@ -123,7 +123,7 @@ export function padDefaults(pad: PadType): { upper: UpperTrim; lower: LowerTrim 
   return {
     upper: {
       ...trim, width: notched ? 0.8 : trim.width,
-      crest: 0, crestWidth: 0.9, crestFrom: 0.3, crestTo: 1, block: false,
+      crest: 0, crestWidth: 0.6, crestFrom: 0.12, crestTo: 0.88, block: false,
     },
     lower: {
       ...trim, flare: 0, plate: false, plateWidth: 3, plateRise: 0.6, plateHeight: 0.25,

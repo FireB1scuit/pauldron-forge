@@ -78,6 +78,9 @@ function cutDistance(y: number, z: number): number {
   return sign * Math.sqrt(best)
 }
 
+/** How far the curve under each end of a crest reaches down the trim. */
+const CREST_FOOT = (height: number) => Math.min(1, height)
+
 /**
  * Everything about where the two trims run on this pad. On pads with a clearance
  * step, the upper trim is one even strip starting level with the step all the
@@ -108,8 +111,9 @@ class TrimMap {
 
     const tu = this.upper.total, tl = this.lower.total
     const without = ([a, b]: Run, from: number, to: number): Run[] => to <= a || from >= b ? [[a, b]] : ([[a, from], [to, b]] as Run[]).filter((r) => r[1] > r[0])
-    this.cut = U.crest > 0 ? [U.crestFrom * tu, U.crestTo * tu] : [0, 0]
-    this.runsU = U.crest > 0 ? without([0, tu], this.cut[0] - 0.12, this.cut[1] + 0.12) : [[0, tu]]
+    this.cut = U.crest > 0 ? [this.crestEnd(U.crestFrom * tu), tu - this.crestEnd(tu - U.crestTo * tu)] : [0, 0]
+    const foot = U.crest > 0 ? CREST_FOOT(U.crest) + 0.12 : 0
+    this.runsU = U.crest > 0 ? without([0, tu], this.cut[0] - foot, this.cut[1] + foot) : [[0, tu]]
     const plate = L.plate ? L.plateWidth / 2 + 0.15 : -1
     this.runsL = L.plate ? without([0, tl], tl / 2 - plate, tl / 2 + plate) : [[0, tl]]
     // shaped inner edges stop where the other trim's own edge begins
@@ -117,6 +121,12 @@ class TrimMap {
     const dl = (this.upperOwns ? this.wl : 0) + (this.hasL && this.shaped(L) ? L.edgeDepth : 0)
     this.edgeU = U.block ? without([dl, tu - dl], tu / 2 - 1.6, tu / 2 + 1.6) : [[dl, tu - dl]]
     this.edgeL = L.plate ? without([du, tl - du], tl / 2 - plate, tl / 2 + plate) : [[du, tl - du]]
+  }
+  /** On the Phobos pad a crest that would hang into the cut-out stops flush with it. */
+  private crestEnd(s: number) {
+    if (!this.surf.spec.sideCut) return s
+    const y = Math.max(0.05, this.wu / 2), z = CUT_CURVE[0][1]
+    return Math.max(s, project(this.upper, this.surf.xAt(y, z), y, z))
   }
   shaped(t: Trim) { return !isChain(t.profile) && t.edge !== 'straight' }
   /** How far the clearance step has moved the pad's body-side edge at this spot. */
@@ -273,7 +283,7 @@ export function computeHeights(d: Design, surf: PadSurface, g: Grid, fields: Fie
   }
   const edgeCut = (t: Trim, fits: typeof detU, s: number) => { const p = pieceAt(fits, s, 0); return p ? t.edgeDepth * edgeAt(t.edge, p.q, p.fit.period) : 0 }
   const chain = (fits: typeof detU, s: number, y: number, w: number) => { const p = pieceAt(fits, s, 0); return p ? chainAt(p.q, y, w, p.fit.period, p.q > 0 && p.q < p.fit.last * p.fit.period) : 0 }
-  const reachU = (map.hasU ? U.edgeDepth : 0) + 0.8
+  const reachU = Math.max((map.hasU ? U.edgeDepth : 0) + 0.8, U.crest > 0 ? U.crestWidth + 1 - map.wu : 0)
   const [cutA, cutB] = map.cut
 
   for (let i = 0; i < N; i++) {
@@ -322,15 +332,12 @@ export function computeHeights(d: Design, surf: PadSurface, g: Grid, fields: Fie
     const mu = map.upperOwns ? cu : cu * (1 - cl), ml = map.upperOwns ? cl * (1 - cu) : cl
     let v = hu * mu + hl * ml
     const det = detu * mu + detl * ml
-    let tw = Math.max(cu, cl)
-    if (U.crest > 0 && start > 0 && du < U.crestWidth + 0.3) {
-      const end = (room: number, open: boolean) => { const q = 1 - clamp(room / Math.min(1.4, U.crest), 0, 1); return open ? 1 : Math.sqrt(1 - q * q) }
-      const c = start * cov(U.crestWidth - du, Math.max(e, U.crest * 0.16)) * end(su - cutA, U.crestFrom <= 0) * end(cutB - su, U.crestTo >= 1)
-      v += U.crest * c; tw = Math.max(tw, c)
-    }
+    const tw = Math.max(cu, cl)
     h[i] = v
     w[i * 3] = tw; w[i * 3 + 2] = det
     panel[i] = Math.min(map.hasL || L.plate ? z - limL : 1e3, map.hasU ? du - lim : map.room(x, y, Math.max(z, 1)) + 0.2)
+    // the crest is a solid of its own; patterns just stay clear of it
+    if (U.crest > 0 && nearU && su > cutA - 0.2 && su < cutB + 0.2) panel[i] = Math.min(panel[i], du - U.crestWidth)
   }
 
   // --- surface pattern, on the panel only
@@ -655,24 +662,65 @@ function skinNormals(v: Float32Array, g: Grid) {
   }
 }
 
-/** Outlines (x, z) of the slots in the pad's back edge, and the depth of the face each one is cut into. */
-export function slotOutlines(surf: PadSurface, stepSide: number): { y: number; outline: [number, number][] }[] {
-  const { slots, step, sideCut, dome } = surf.spec
-  // the rim's outside, from the top down one side, then measured along it
-  const M = 400, rim: [number, number][] = [], len = [0]
+/** The pad's outline at one depth, measured from its top: + down the front, - down the back. */
+function rimAt(surf: PadSurface, y: number) {
+  const M = 400, rim: [number, number][] = [], len = [0], top = y > 0 ? surf.topAt(y) : surf.spec.dome.h
   for (let i = 0; i <= M; i++) {
-    const z = dome.h * Math.cos((i / M) * (Math.PI / 2)) * 0.9999999
-    rim.push([i ? surf.xAt(0, z) : 0, z])
+    const z = top * Math.cos((i / M) * (Math.PI / 2)) * 0.9999999
+    rim.push([i ? surf.xAt(y, z) : 0, z])
     if (i) len.push(len[i - 1] + Math.hypot(rim[i][0] - rim[i - 1][0], rim[i][1] - rim[i - 1][1]))
   }
   const lengthAt = (z: number) => { const i = rim.findIndex((p) => p[1] <= z); return i < 0 ? len[M] : len[i] }
+  /** The (x, z) point at distance a along the outline and `off` in from it. Carries on straight below the pad. */
   const inward = (a: number, off: number): [number, number] => {
     const k = Math.abs(a), sg = a < 0 ? -1 : 1
-    let i = len.findIndex((l) => l >= k); i = i < 1 ? 1 : i
-    const [p, q] = [rim[i - 1], rim[i]], g = (k - len[i - 1]) / (len[i] - len[i - 1]), l = len[i] - len[i - 1]
+    let i = len.findIndex((l) => l >= k); i = i < 0 ? M : Math.max(1, i)
+    const [p, q] = [rim[i - 1], rim[i]], l = len[i] - len[i - 1], g = (k - len[i - 1]) / l
     const dx = (q[0] - p[0]) / l, dz = (q[1] - p[1]) / l
     return [sg * (p[0] + g * (q[0] - p[0]) + dz * off), p[1] + g * (q[1] - p[1]) - dx * off]
   }
+  return { lengthAt, inward, total: len[M] }
+}
+
+/**
+ * The raised crest: a flat-sided fin standing on the rim, as on the kit parts.
+ * Each end comes to a sharp point, undercut by a curve that sweeps back into the trim.
+ */
+function crestSolid(M: ManifoldToplevel, d: Design, surf: PadSurface): Manifold | null {
+  const { upper: U } = d
+  if (U.crest <= 0) return null
+  const map = new TrimMap(d, surf), { lengthAt, inward, total } = rimAt(surf, map.off)
+  const band = map.hasU ? U.height : 0, tall = band + U.crest, foot = CREST_FOOT(U.crest), N = 160, F = 16
+  // each end: how far down the rim its point is, and whether it runs on through the pad's edge instead
+  const end = (s: number, open: boolean): [number, boolean] => {
+    const z = along(map.upper, s)[2]
+    if (open) return [total + 1, true]
+    return surf.spec.sideCut && z < CUT_CURVE[0][1] + 0.05 ? [lengthAt(CUT_CURVE[0][1] - 0.5), true] : [lengthAt(z), false]
+  }
+  const [front, frontOpen] = end(map.cut[0], U.crestFrom <= 0), [back, backOpen] = end(map.cut[1], U.crestTo >= 1)
+  // a crest that sits wholly on one side has both ends on that side
+  const mid = map.upper.total / 2, a = map.cut[0] < mid ? front : -front, b = map.cut[1] > mid ? -back : back
+  if (a - b < 0.3) return null
+  const pts: [number, number][] = []
+  for (let i = 0; i <= N; i++) pts.push(inward(a + ((b - a) * i) / N, -tall))
+  const sweep = (at: number, dir: number) => Array.from({ length: F }, (_, i) => {
+    const w = ((i + 1) / F) * (Math.PI / 2)
+    return inward(at + dir * foot * (1 - Math.cos(w)), -(band - 0.03 + (U.crest + 0.03) * (1 - Math.sin(w))))
+  })
+  if (!backOpen) pts.push(...sweep(b, -1))
+  for (let i = N; i >= 0; i--) pts.push(inward(a + ((b - a) * i) / N, 0.35))
+  if (!frontOpen) pts.push(...sweep(a, 1).reverse())
+  let area = 0
+  for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[(i + 1) % pts.length]; area += p[0] * q[1] - q[0] * p[1] }
+  const from = map.off || -0.5
+  return new M.CrossSection([area < 0 ? pts.reverse() : pts]).extrude(map.off + U.crestWidth - from)
+    .transform([1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, from, 0, 1]).calculateNormals(38)
+    .setProperties(STRIDE - 3, (now, _, was) => { for (let k = 0; k < 3; k++) now[k] = was[k]; now[3] = 1; now[4] = now[5] = 0 })
+}
+
+/** Outlines (x, z) of the slots in the pad's back edge, and the depth of the face each one is cut into. */
+export function slotOutlines(surf: PadSurface, stepSide: number): { y: number; outline: [number, number][] }[] {
+  const { slots, step, sideCut } = surf.spec, { lengthAt, inward } = rimAt(surf, 0)
   const out: { y: number; outline: [number, number][] }[] = []
   const add = (a: number, b: number, y: number) => {
     if (b - a < 0.9) return
@@ -749,7 +797,9 @@ export function buildPad(M: ManifoldToplevel, d: Design, quality: Quality, field
   const surf = surfaceFor(d)
   const g = surf.grid(...GRID[quality])
   const { h, w, warnings } = computeHeights(d, surf, g, fields)
-  const skin = lump(M, g, h, w)
+  let skin = lump(M, g, h, w)
+  const fin = crestSolid(M, d, surf)
+  if (fin) { const both = skin.add(fin); skin.delete(); fin.delete(); skin = both }
   const cut = skin.intersect(maskFor(M, d, surf))
   skin.delete()
   const status = cut.status()

@@ -132,6 +132,8 @@ export function reviveDesign(raw: unknown): Design {
   // trim shapes that have been dropped become their closest match
   const old: Record<string, UpperTrim['profile']> = { round: 'bevel', slope: 'flat', rope: 'double' }
   for (const t of [upper, lower]) t.profile = old[t.profile] ?? t.profile
+  // the crest used to be one-sided with a rounded end
+  if (upper.crestTo === 1 && (upper.crestFrom === 0.28 || upper.crestFrom === 0.3)) Object.assign(upper, { crestFrom: base.upper.crestFrom, crestTo: base.upper.crestTo, crestWidth: base.upper.crestWidth, crest: Math.min(upper.crest, 1) })
   // the upper trim's width used to include the bare rim beside the clearance step
   const step = specFor({ pad: base.pad, large }).step
   if (((r.version as number) ?? 1) < 2 && step) upper.width = Math.max(0.7, Math.round((upper.width - step.depth) * 100) / 100)

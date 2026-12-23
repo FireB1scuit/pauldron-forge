@@ -149,7 +149,7 @@ export function UpperPanel() {
   return <>
     <TrimBody t={t} set={set} which="upper" />
     <Section title="Raised crest" open={t.crest > 0}>
-      <Slider label="Crest height" value={t.crest} min={0} max={3} on={(crest) => set({ crest })} hint="A tall fin along the top edge." />
+      <Slider label="Crest height" value={t.crest} min={0} max={3} on={(crest) => set({ crest })} hint="A fin along the top edge, as on veteran pads." />
       {t.crest > 0 && <>
         <Slider label="Thickness" value={t.crestWidth} min={0.5} max={2} on={(crestWidth) => set({ crestWidth })} />
         <Slider label="Starts at" value={Math.round(t.crestFrom * 100)} min={0} max={95} step={1} unit="%" on={(v) => set({ crestFrom: Math.min(v / 100, t.crestTo - 0.05) })} />

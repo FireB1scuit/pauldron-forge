@@ -17,7 +17,7 @@ export const LOOKS: Look[] = [
   look('Blank', 'No trim at all', {}, {}, {}),
   { name: 'Plain trim', note: 'As moulded on the kit part', apply: (d) => { const b = LOOKS[0].apply(d), k = kitTrim(b); return k === b ? { ...b, upper: { ...b.upper, profile: 'flat' }, lower: { ...b.lower, profile: 'flat' } } : k } },
   look('Riveted', 'Studs around both trims', {}, { detail: 'rivets', detailSize: 0.55 }, { detail: 'rivets', detailSize: 0.55 }),
-  look('Veteran', 'Tall crest with bolts', {}, { crest: 1.4, crestFrom: 0.28, crestTo: 1, detail: 'bolts', detailGap: 2 }, { detail: 'bolts', detailGap: 2 }),
+  look('Veteran', 'Tall crest with bolts', {}, { crest: 1, detail: 'bolts', detailGap: 2 }, { detail: 'bolts', detailGap: 2 }),
   look('Studded', 'Heavy studs all over', { pattern: 'studs', size: 1.6, height: 0.4 }, { profile: 'bevel' }, { profile: 'bevel' }),
   look('Dragon scale', 'Scales with a beaded edge', { pattern: 'scales', size: 1.3, height: 0.25 }, { profile: 'double' }, { profile: 'double' }),
   look('Chained', 'Chain along the bottom', {}, { detail: 'rivets', detailSize: 0.55 }, { profile: 'chain', width: 1.2, height: 0.5 }),
