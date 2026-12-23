@@ -22,9 +22,9 @@ export const deletePad = (id: string) => tx('pads', 'readwrite', (s) => s.delete
 export const keepDraft = (d: Design) => tx('misc', 'readwrite', (s) => s.put(d, 'draft'))
 export const lastDraft = async () => { const d = await tx<unknown>('misc', 'readonly', (s) => s.get('draft')); return d ? reviveDesign(d) : null }
 
-/** Links can't carry uploaded pictures; the caller warns when some were dropped. */
+/** Links can't carry uploaded pictures or models; the caller warns when some were dropped. */
 export function shareLink(d: Design): { url: string; dropped: number } {
-  const ok = d.symbols.filter((s) => s.art.kind !== 'image')
+  const ok = d.symbols.filter((s) => s.art.kind !== 'image' && s.art.kind !== 'model')
   const url = new URL(location.href)
   url.hash = 'pad=' + compressToEncodedURIComponent(JSON.stringify({ ...d, symbols: ok }))
   return { url: url.href, dropped: d.symbols.length - ok.length }

@@ -1,6 +1,6 @@
 // Rolls random pads and symbols. Choices are weighted towards pieces that go together and print well.
 import {
-  DEFAULT_SURFACE, colours, detailDefaults, icon, isChain, newSymbol, padDefaults, patternDefaults,
+  DEFAULT_SURFACE, colours, detailDefaults, icon, isChain, isGear, repaint, newSymbol, padDefaults, patternDefaults,
   type Art, type Colours, type Design, type Detail, type EdgeCut, type Pattern, type PlateShape, type Profile, type Trim, type Zone,
 } from './design'
 import { middleOf } from './geometry/surface'
@@ -94,8 +94,8 @@ export function rollPad(d: Design, r: Rng, chapters: string[], keepSymbols = fal
       ...DEFAULT_SURFACE, pattern, ...patternDefaults(pattern), seed: 1 + Math.floor(r() * 9999),
       ...(worn ? { scratches: Math.round(between(r, 8, 24)), dents: Math.round(between(r, 2, 6)), bullets: Math.round(between(r, 0, 3)), chips: Math.round(between(r, 4, 14)), wearDepth: 0.17 } : {}),
     },
-    upper, lower, corners: 'joined', paint: rollPaint(r, layout || (busy && r() < 0.25), plate !== 'none'),
-    symbols: keepSymbols ? d.symbols : [newSymbol(art, {
+    upper, lower, corners: 'joined', paint: repaint(d.paint, rollPaint(r, layout || (busy && r() < 0.25), plate !== 'none')),
+    symbols: keepSymbols ? d.symbols : [...d.symbols.filter((s) => isGear(s.art)), newSymbol(art, {
       y: middleOf({ ...d, upper, lower }), size: plate !== 'none' ? 4 : crowded ? 4.4 : 4.8, soft: art.kind === 'chapter' ? CRISP : 0.35, plate, plateSize: 1.2,
     })],
   }

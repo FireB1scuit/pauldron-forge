@@ -1,11 +1,11 @@
 import { create } from 'zustand'
 import {
-  DEFAULT_SURFACE, PAINT, ZONES, joins, newDesign, newSymbol, padDefaults, type Art, type Colours, type Design, type LowerTrim, type PadType,
+  DEFAULT_SURFACE, PAINT, ZONES, isGear, joins, newDesign, newGear, newSymbol, padDefaults, type Art, type Colours, type Design, type LowerTrim, type PadType,
   type Surface, type SymbolLayer, type UpperTrim,
 } from './design'
 import { middleOf, specFor } from './geometry/surface'
 
-export type Tab = 'pad' | 'surface' | 'upper' | 'lower' | 'symbols' | 'finish'
+export type Tab = 'pad' | 'surface' | 'upper' | 'lower' | 'symbols' | 'gear' | 'finish'
 
 interface State {
   design: Design
@@ -94,7 +94,7 @@ export const edit = {
     }
   }),
   addSymbol: (art: Art, over: Partial<SymbolLayer> = {}) => {
-    const s = newSymbol(art, { y: middleOf(useForge.getState().design), ...over })
+    const s = (isGear(art) ? newGear : newSymbol)(art, { y: middleOf(useForge.getState().design), ...over })
     change((d) => ({ ...d, symbols: [...d.symbols, s] }))
     useForge.getState().select(s.id)
   },
@@ -110,8 +110,12 @@ export const edit = {
     if (s) { const { id: _, ...rest } = s; edit.addSymbol(s.art, { ...rest, x: s.x + 0.6, y: s.y - 0.6 }) }
   },
   moveSymbol: (id: string, by: number) => change((d) => {
-    const i = d.symbols.findIndex((s) => s.id === id), j = i + by
-    if (i < 0 || j < 0 || j >= d.symbols.length) return d
+    const i = d.symbols.findIndex((s) => s.id === id)
+    if (i < 0) return d
+    // swap with the next one of its own kind: accessories always sit above symbols
+    let j = i + by
+    while (d.symbols[j] && isGear(d.symbols[j].art) !== isGear(d.symbols[i].art)) j += by
+    if (!d.symbols[j]) return d
     const symbols = d.symbols.slice(); [symbols[i], symbols[j]] = [symbols[j], symbols[i]]
     return { ...d, symbols }
   }),
@@ -121,7 +125,7 @@ function revivePaint(p: Partial<Colours>): Colours {
   const out: Colours = { ...PAINT, metal: { ...PAINT.metal } }
   for (const z of ZONES) {
     if (typeof p[z] === 'string' && (/^#[0-9a-f]{6}$/i.test(p[z]) || (z === 'pattern' && !p[z]))) out[z] = p[z]
-    out.metal[z] = p.metal?.[z] === true
+    if (typeof p.metal?.[z] === 'boolean') out.metal[z] = p.metal[z]
   }
   return out
 }
@@ -159,7 +163,7 @@ export function reviveDesign(raw: unknown): Design {
     surface: fill(DEFAULT_SURFACE, r.surface), upper, lower,
     paint: revivePaint(r.paint ?? stored()),
     symbols: (Array.isArray(r.symbols) ? r.symbols : []).filter((s) => s?.art?.kind).slice(0, 40).map((s) => {
-      const def = newSymbol(s.art)
+      const def = (isGear(s.art) ? newGear : newSymbol)(s.art)
       return { ...fill(def, s), id: def.id }
     }),
   }

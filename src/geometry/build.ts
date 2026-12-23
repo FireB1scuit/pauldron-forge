@@ -2,7 +2,7 @@
 // nothing can float or drift; the hollow, gluing face and cut-outs are then
 // taken from the plain measured shape, so the fit never changes.
 import type { ManifoldToplevel, Manifold } from 'manifold-3d'
-import { artKey, isChain, joins, type Art, type Design, type SymbolLayer, type Trim } from '../design'
+import { artKey, isChain, isGear, joins, type Art, type Design, type SymbolLayer, type Trim } from '../design'
 import {
   CUT_CURVE, HINGE, clamp, localCoords, surfaceFor,
   type Frame, type Grid, type PadSurface, type V3,
@@ -11,6 +11,8 @@ import {
   LAYOUTS, STAMPED, STAMP_DETAILS, chainAt, chainPeriod, cov, detailAt, detailPeriod, edgeAt, fitRuns, hash, lattice, patternAt, pieceAt, pieceOf, profileAt, reachOf, stamp,
   type Run,
 } from './patterns'
+import { GEAR_MIN, gearInfo } from '../art/gear'
+import { buildGear, type Ground } from './worn'
 import { ART_PX, MASK_N, reliefAt, sample, type ArtField } from './relief'
 
 export type Quality = 'draft' | 'fine' | 'print'
@@ -28,10 +30,12 @@ export interface BuiltPad {
   mergeTo: Uint32Array
   volume: number
   size: V3
+  /** Its lowest corner. */
+  low: V3
   warnings: string[]
 }
 
-const STRIDE = 9
+export const STRIDE = 9
 const FREE = new Set<string>(['circuit', 'cracks', 'hammered', 'hex', 'quilt', 'chainmail', 'weave', 'hazard', 'checker'])
 
 // ------------------------------------------------------------------ trim paths
@@ -78,6 +82,19 @@ function cutDistance(y: number, z: number): number {
   return sign * Math.sqrt(best)
 }
 
+/** Distance to the nearest real edge of the pad: gluing face, bottom, cut-out or step. */
+export function roomOn(surf: PadSurface, side: Design['side']) {
+  const st = surf.spec.step, stepSide = side === 'left' ? 1 : -1
+  return (x: number, y: number, z: number) => {
+    let r = Math.min(z, surf.spec.sideCut && z < 5.5 ? Math.min(y, cutDistance(y, z)) : y)
+    if (st && x * stepSide > 0) {
+      const a = y - st.depth, b = z - st.height
+      r = Math.min(r, a > 0 && b > 0 ? Math.hypot(a, b) : Math.max(a, b))
+    }
+    return r
+  }
+}
+
 /** How far the curve under each end of a crest reaches down the trim. */
 const CREST_FOOT = (height: number) => Math.min(1, height)
 
@@ -109,6 +126,7 @@ class TrimMap {
     this.upperOwns = this.hasU && d.corners === 'upper'
     this.joined = d.corners === 'joined' && joins(U, L)
     this.stepSide = d.side === 'left' ? 1 : -1
+    this.room = roomOn(surf, d.side)
     this.upper = this.upperPath()
     this.lower = this.lowerPath()
 
@@ -143,16 +161,7 @@ class TrimMap {
   upperDist(y: number, z: number) {
     return this.surf.spec.sideCut && z < 5.5 ? Math.min(y, cutDistance(y, z)) : y - this.off
   }
-  /** Distance to the nearest real edge of the pad: gluing face, bottom, cut-out or step. */
-  room(x: number, y: number, z: number) {
-    let r = Math.min(z, this.surf.spec.sideCut ? this.upperDist(y, z) : y)
-    const st = this.surf.spec.step
-    if (st && x * this.stepSide > 0) {
-      const a = y - st.depth, b = z - st.height
-      r = Math.min(r, a > 0 && b > 0 ? Math.hypot(a, b) : Math.max(a, b))
-    }
-    return r
-  }
+  room: (x: number, y: number, z: number) => number
   private upperPath(): Path {
     // front-to-back over the top, along the middle of the band (screen left to right on the outside view)
     const right: V3[] = []
@@ -197,7 +206,7 @@ interface Placed { layer: SymbolLayer; field: ArtField; frame: Frame; mm: number
 function placeSymbols(d: Design, surf: PadSurface, fields: Fields): Placed[] {
   const out: Placed[] = []
   for (const layer of d.symbols) {
-    const field = !layer.hidden && fields(layer.art)
+    const field = !layer.hidden && !isGear(layer.art) && fields(layer.art)
     if (!field) continue
     const mm = layer.size / ART_PX, r = (layer.rotation * Math.PI) / 180
     const plate = layer.plate === 'none' ? 0 : (layer.size / 2) * layer.plateSize * 1.45
@@ -806,15 +815,42 @@ function maskFor(M: ManifoldToplevel, d: Design, surf: PadSurface): Manifold {
   return m
 }
 
-export function buildPad(M: ManifoldToplevel, d: Design, quality: Quality, fields: Fields): BuiltPad {
+/** Room for accessories: they may hang over the bottom edge, but never into the hollow, the gluing face or the clearance step. */
+function gearMask(M: ManifoldToplevel, d: Design, surf: PadSurface): Manifold {
+  const { spec } = surf, box = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number) => M.Manifold.cube([x1 - x0, y1 - y0, z1 - z0]).translate([x0, y0, z0])
+  let m = box(-14, 14, 0, 16, -5, 18).subtract(lump(M, surf.grid(150, 140), -spec.wall))
+  if (spec.step) { const s = d.side === 'left'; m = m.subtract(box(s ? 0 : -14, s ? 14 : 0, -1, spec.step.depth, -6, spec.step.height)) }
+  return m
+}
+
+/** Things about the accessories worth knowing before printing. */
+export function gearWarnings(d: Design): string[] {
+  return d.symbols.flatMap((l) => {
+    const info = !l.hidden && l.art.kind === 'gear' ? gearInfo(l.art.name) : undefined
+    return info && l.size < info.size * GEAR_MIN ? [`${info.label} is small enough that its finest parts may not print.`] : []
+  })
+}
+
+/** `fuse` joins the accessories on, for downloads; otherwise they are shown as meshes of their own. `ground` gets the sculpted heights they rest on. */
+export function buildPad(M: ManifoldToplevel, d: Design, quality: Quality, fields: Fields, { fuse = false, ground }: { fuse?: boolean; ground?: (g: Ground) => void } = {}): BuiltPad {
   const surf = surfaceFor(d)
   const g = surf.grid(...GRID[quality])
   const { h, w, warnings } = computeHeights(d, surf, g, fields)
+  ground?.({ surf, g, h })
   let skin = lump(M, g, h, w)
   const fin = crestSolid(M, d, surf)
   if (fin) { const both = skin.add(fin); skin.delete(); fin.delete(); skin = both }
-  const cut = skin.intersect(maskFor(M, d, surf))
+  let cut = skin.intersect(maskFor(M, d, surf))
   skin.delete()
+  if (fuse && d.symbols.some((s) => isGear(s.art) && !s.hidden)) {
+    const mask = gearMask(M, d, surf)
+    for (const part of buildGear(d.symbols.filter((s) => isGear(s.art)), { surf, g, h }, (l) => fields(l.art), fields({ kind: 'gear', name: 'anchor' }), roomOn(surf, d.side), d.side, quality === 'print' ? 0.024 : 0.03, true)) {
+      const solid = new M.Manifold(new M.Mesh({ numProp: STRIDE, vertProperties: part.vertices, triVerts: part.triangles }))
+      const trimmed = solid.intersect(mask), both = cut.add(trimmed)
+      solid.delete(); trimmed.delete(); cut.delete(); cut = both
+    }
+    mask.delete()
+  }
   const status = cut.status()
   if (status !== 'NoError') throw new Error(`Could not build a solid pad (${status})`)
   const parts = cut.decompose()
@@ -827,8 +863,9 @@ export function buildPad(M: ManifoldToplevel, d: Design, quality: Quality, field
     vertices: mesh.vertProperties.slice(), triangles: mesh.triVerts.slice(),
     mergeFrom: mesh.mergeFromVert?.slice() ?? new Uint32Array(), mergeTo: mesh.mergeToVert?.slice() ?? new Uint32Array(),
     volume: body.volume(),
+    low: [...bb.min] as V3,
     size: [bb.max[0] - bb.min[0], bb.max[1] - bb.min[1], bb.max[2] - bb.min[2]],
-    warnings: [...new Set(warnings)],
+    warnings: [...new Set([...warnings, ...gearWarnings(d)])],
   }
   for (const p of parts) p.delete()
   if (parts.length) cut.delete()

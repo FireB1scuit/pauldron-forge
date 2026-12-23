@@ -6,10 +6,11 @@ export const MASK_N = 512
 /** Artwork fills this many pixels of the mask; the rest is breathing space. */
 export const ART_PX = 400
 
-export interface Mask { alpha: Uint8Array; lum?: Uint8Array }
+export interface Mask { alpha: Uint8Array; lum?: Uint8Array; height?: Float32Array; mat?: Uint8Array }
 export interface ArtField {
   dist: Float32Array // signed distance to the artwork's edge in pixels, + inside
-  lum?: Float32Array // 0..1 sculpted depth, for greyscale images
+  lum?: Float32Array // 0..1 sculpted depth, for greyscale images and accessories
+  mat?: Uint8Array // what each spot of an accessory is made of
   thickest: number // deepest point inside, px
   halfW: number; halfH: number // extents of the artwork, px
 }
@@ -50,8 +51,8 @@ export function makeField(m: Mask): ArtField {
     dist[i] = Math.max(-600, Math.sqrt(inner[i]) - Math.sqrt(outer[i]))
     if (dist[i] > thickest) thickest = dist[i]
   }
-  const lum = m.lum && Float32Array.from(m.lum, (x) => x / 255)
-  return { dist, lum, thickest, halfW: Math.max(1, (x1 - x0) / 2), halfH: Math.max(1, (y1 - y0) / 2) }
+  const lum = m.height ?? (m.lum && Float32Array.from(m.lum, (x) => x / 255))
+  return { dist, lum, mat: m.mat, thickest, halfW: Math.max(1, (x1 - x0) / 2), halfH: Math.max(1, (y1 - y0) / 2) }
 }
 
 export function sample(f: Float32Array, x: number, y: number): number {

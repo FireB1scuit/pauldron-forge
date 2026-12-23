@@ -1,7 +1,7 @@
 // Ready-made pads for well-known chapters, and the blank one. Colours follow each chapter's
 // published livery; the runes, rivets and so on are picked to suit it.
 import {
-  DEFAULT_SURFACE, colours, detailDefaults, newSymbol, padDefaults, patternDefaults,
+  DEFAULT_SURFACE, colours, isGear, repaint, detailDefaults, newSymbol, padDefaults, patternDefaults,
   type Art, type Design, type LowerTrim, type Surface, type SymbolLayer, type Trim, type UpperTrim, type Zone,
 } from './design'
 import { middleOf } from './geometry/surface'
@@ -100,9 +100,9 @@ const preset = (group: string) => ([name, l]: [string, Livery]): Preset => ({
     const [panel, trimC, symbol, detail, pattern = ''] = l.paint, surface = { ...DEFAULT_SURFACE, ...(l.surface?.pattern ? patternDefaults(l.surface.pattern) : {}), ...l.surface }
     const next: Design = {
       ...d, name: ownName(d, name), surface, corners: 'joined', upper: trim(base.upper, l.upper), lower: trim(base.lower, l.lower),
-      paint: colours({ panel, trim: trimC, symbol, detail, pattern }, l.metal), symbols: [],
+      paint: repaint(d.paint, colours({ panel, trim: trimC, symbol, detail, pattern }, l.metal)), symbols: [],
     }
-    return { ...next, symbols: [newSymbol({ kind: 'chapter', name: l.art ?? name }, { size: 4.9, soft: CRISP, y: middleOf(next), ...l.symbol })] }
+    return { ...next, symbols: [newSymbol({ kind: 'chapter', name: l.art ?? name }, { size: 4.9, soft: CRISP, y: middleOf(next), ...l.symbol }), ...d.symbols.filter((s) => isGear(s.art))] }
   },
 })
 export const CHAPTERS: Preset[] = [...Object.entries(FIRST).map(preset('First Founding')), ...Object.entries(FAMOUS).map(preset('Famous chapters')), ...Object.entries(TRAITORS).map(preset('Traitor legions'))]

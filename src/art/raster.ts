@@ -1,6 +1,7 @@
 // Draws any artwork into the fixed-size mask the relief builder works from.
 import type { Art } from '../design'
 import { ART_PX, MASK_N, type Mask } from '../geometry/relief'
+import { fromText, unpackGear } from './gearfile'
 import { FONTS, artSvg, loadChapters, loadIcons } from './library'
 
 const loadImage = (src: string) => new Promise<HTMLImageElement>((ok, no) => {
@@ -36,7 +37,17 @@ const alphaOf = (g: CanvasRenderingContext2D): Mask => {
   return { alpha }
 }
 
+const SCULPTS = import.meta.glob<string>('../assets/gear/*.bin', { eager: true, import: 'default', query: '?url' })
+
 export async function rasterise(a: Art): Promise<Mask> {
+  if (a.kind === 'model') return unpackGear(fromText(a.data))
+  if (a.kind === 'gear') {
+    const url = SCULPTS[`../assets/gear/${a.name}.bin`]
+    if (!url) throw new Error(`There is no accessory called “${a.name}”.`)
+    const r = await fetch(url)
+    if (!r.ok) throw new Error('That accessory could not be loaded. Check your connection and try again.')
+    return unpackGear(await r.arrayBuffer())
+  }
   if (a.kind === 'icon') await loadIcons()
   if (a.kind === 'chapter') await loadChapters()
   if (a.kind === 'icon' || a.kind === 'mark' || a.kind === 'chapter') {

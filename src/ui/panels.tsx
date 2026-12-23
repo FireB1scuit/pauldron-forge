@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  detailDefaults, isChain, joins, newDesign, padDefaults, patternDefaults, type Art, type Detail, type EdgeCut, type LowerTrim, type PadType, type Pattern, type PlateShape,
+  detailDefaults, isChain, isGear, joins, newDesign, padDefaults, patternDefaults, type Art, type Detail, type EdgeCut, type LowerTrim, type PadType, type Pattern, type PlateShape,
   type Profile, type Relief, type SymbolLayer, type Trim, type UpperTrim,
 } from '../design'
 import { CHAPTER_MIN, artLabel } from '../art/library'
-import { build, useBuilt } from '../builder'
+import { buildWhole, useBuilt } from '../builder'
 import { MIN_WALL } from '../geometry/build'
 import { STAMP_DETAILS } from '../geometry/patterns'
 import { BLANK, CHAPTERS, ownName, type Preset } from '../presets'
@@ -40,7 +40,7 @@ let keepLast = false // remembered while moving between steps
 export function PadPanel() {
   const d = useForge((s) => s.design), spec = specFor(d), [keep, setKeep] = useState(keepLast)
   const roll = async () => {
-    try { const names = await chapterNames(), f = useForge.getState(); f.load(rollPad({ ...f.design, name: ownName(f.design) }, Math.random, names, keep && f.design.symbols.length > 0)); f.setPainted(true) }
+    try { const names = await chapterNames(), f = useForge.getState(); f.load(rollPad({ ...f.design, name: ownName(f.design) }, Math.random, names, keep && f.design.symbols.some((s) => !isGear(s.art)))); f.setPainted(true) }
     catch { useForge.getState().say('The symbols could not be loaded. Check your connection and try again.', true) }
   }
   const use = (p: Preset) => { const f = useForge.getState(); f.load(p.apply(f.design)); if (p !== BLANK) f.setPainted(true) }
@@ -201,7 +201,7 @@ const PLATES: [PlateShape, string][] = [['none', 'None'], ['circle', 'Disc'], ['
 export function SymbolsPanel() {
   const d = useForge((s) => s.design), sel = useForge((s) => s.selected), select = useForge((s) => s.select)
   const [adding, setAdding] = useState(false), [swapping, setSwapping] = useState(false)
-  const s = d.symbols.find((x) => x.id === sel), wall = specFor(d).wall - MIN_WALL
+  const list = d.symbols.filter((x) => !isGear(x.art)), s = list.find((x) => x.id === sel), wall = specFor(d).wall - MIN_WALL
   const set = (p: Parameters<typeof edit.symbol>[1]) => s && edit.symbol(s.id, p)
   const swap = (art: Art): Partial<SymbolLayer> => s ? { art, relief: s.relief === 'depth' ? 'flat' : s.relief, ...(art.kind === 'chapter' ? { soft: Math.min(s.soft, CRISP) } : {}) } : {}
   const roll = async () => {
@@ -216,19 +216,19 @@ export function SymbolsPanel() {
     {s && <p className="hint">Random swaps the selected symbol and keeps its place and size.</p>}
     {adding && <Library title="Add a symbol" onPick={(a) => edit.addSymbol(a, a.kind === 'image' && a.depth ? { relief: 'depth' } : a.kind === 'chapter' ? { soft: CRISP } : {})} onClose={() => setAdding(false)} />}
     {swapping && s && <Library title="Swap symbol" onPick={(art) => set(swap(art))} onClose={() => setSwapping(false)} />}
-    {d.symbols.length === 0 && <p className="empty">No symbols yet. Pick from over 4,000, type letters or numbers, or use your own picture. Then drag it into place on the pad.</p>}
-    {d.symbols.length > 0 && <ul className="layers">{d.symbols.slice().reverse().map((x) => (
+    {list.length === 0 && <p className="empty">No symbols yet. Pick from over 4,000, type letters or numbers, or use your own picture. Then drag it into place on the pad.</p>}
+    {list.length > 0 && <ul className="layers">{list.slice().reverse().map((x) => (
       <li key={x.id} aria-current={x.id === sel}>
         <button className="pick" onClick={() => select(x.id === sel ? null : x.id)}><ArtPreview art={x.art} /><span>{artLabel(x.art)}</span></button>
         <button className="icon" aria-label={x.hidden ? 'Show' : 'Hide'} aria-pressed={x.hidden} title={x.hidden ? 'Show' : 'Hide'} onClick={() => edit.symbol(x.id, { hidden: !x.hidden })}>{x.hidden ? '○' : '●'}</button>
         <button className="icon" aria-label="Remove" title="Remove" onClick={() => edit.removeSymbol(x.id)}>✕</button>
       </li>
     ))}</ul>}
-    {d.symbols.length > 0 && !s && <p className="hint">Pick a symbol in the list, or click it on the pad, to change it.</p>}
+    {list.length > 0 && !s && <p className="hint">Pick a symbol in the list, or click it on the pad, to change it.</p>}
     {s && <>
       <Section title="Symbol">
         <div className="row"><button className="quiet" onClick={() => setSwapping(true)}>Swap</button><button className="quiet" onClick={() => edit.copySymbol(s.id)}>Duplicate</button><button className="quiet" title="Put it in the middle of the pad" onClick={() => edit.centreSymbol(s.id)}>Centre</button>
-          {d.symbols.length > 1 && <><button className="quiet" onClick={() => edit.moveSymbol(s.id, 1)}>Forward</button><button className="quiet" onClick={() => edit.moveSymbol(s.id, -1)}>Back</button></>}</div>
+          {list.length > 1 && <><button className="quiet" onClick={() => edit.moveSymbol(s.id, 1)}>Forward</button><button className="quiet" onClick={() => edit.moveSymbol(s.id, -1)}>Back</button></>}</div>
         {s.art.kind === 'text' && <label className="textfield">Text<input value={s.art.text} maxLength={16} onChange={(e) => s.art.kind === 'text' && set({ art: { ...s.art, text: e.target.value } })} /></label>}
         {s.art.kind === 'image' && <>
           <Toggle label="Use shading as sculpted depth" value={s.art.depth} hint="For greyscale height pictures: bright is high." on={(depth) => s.art.kind === 'image' && set({ art: { ...s.art, depth }, relief: depth ? 'depth' : 'flat' })} />
@@ -264,7 +264,7 @@ export function SymbolsPanel() {
 
 export function FinishPanel({ snapshot }: { snapshot: () => string }) {
   const d = useForge((s) => s.design), { say, load } = useForge.getState()
-  const pad = useBuilt((s) => s.pad), [working, setWorking] = useState(false), [pads, setPads] = useState<Saved[]>([])
+  const pad = useBuilt((s) => s.pad), gear = useBuilt((s) => s.gear), size = useBuilt((s) => s.size), [working, setWorking] = useState(false), [pads, setPads] = useState<Saved[]>([])
   const [quality, setQuality] = useState<'fine' | 'print'>('print'), file = useRef<HTMLInputElement>(null)
   const refresh = () => listPads().then(setPads).catch(() => say('Saved pads are not available in this browser window.', true))
   useEffect(() => { void refresh() }, []) // eslint-disable-line
@@ -273,7 +273,7 @@ export function FinishPanel({ snapshot }: { snapshot: () => string }) {
     setWorking(true)
     try {
       for (const side of sides) {
-        const r = await build({ ...d, side }, quality)
+        const r = await buildWhole({ ...d, side }, quality)
         download(stlBytes(r.pad), `${fileName(d)}${spec.step ? `-${side}` : ''}.stl`, 'model/stl')
       }
       say(sides.length > 1 ? 'Both pads downloaded.' : 'STL downloaded.')
@@ -290,8 +290,8 @@ export function FinishPanel({ snapshot }: { snapshot: () => string }) {
       <button className="primary wide" disabled={working} onClick={() => void get([d.side])}>{working ? 'Preparing…' : spec.step ? `Download ${d.side} pad (STL)` : 'Download STL'}</button>
       {spec.step && <button className="quiet wide" disabled={working} onClick={() => void get(['left', 'right'])}>Download left and right</button>}
       {pad && <dl className="facts">
-        <div><dt>Size</dt><dd>{pad.size.map((v) => v.toFixed(1)).join(' × ')} mm</dd></div>
-        <div><dt>Resin</dt><dd>{(pad.volume / 1000).toFixed(2)} ml before supports</dd></div>
+        <div><dt>Size</dt><dd>{size.map((v) => v.toFixed(1)).join(' × ')} mm</dd></div>
+        <div><dt>Resin</dt><dd>{((pad.volume + gear.reduce((s, g) => s + g.volume, 0)) / 1000).toFixed(2)} ml before supports</dd></div>
         <div><dt>Mesh</dt><dd>One closed solid</dd></div>
       </dl>}
       {pad?.warnings.map((w) => <p key={w} className="warn">{w}</p>)}

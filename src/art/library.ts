@@ -1,6 +1,7 @@
 // The symbol library: 4,000+ icons from game-icons.net (CC BY 3.0), loaded on
 // first use, plus the project's own field markings.
 import type { Art } from '../design'
+import { gearInfo } from './gear'
 import { MARKS } from './marks'
 
 let icons: Record<string, { body: string }> | null = null
@@ -52,7 +53,8 @@ export function artLabel(a: Art): string {
     case 'chapter': return a.name
     case 'mark': return MARKS[a.name]?.label ?? a.name
     case 'text': return `“${a.text}”`
-    case 'image': return a.name
+    case 'gear': return gearInfo(a.name)?.label ?? a.name
+    case 'image': case 'model': return a.name
   }
 }
 

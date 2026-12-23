@@ -1,6 +1,8 @@
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { artKey, type Art } from '../design'
 import { artLabel, artSvg, chapterList, iconNames, loadChapters, loadIcons } from '../art/library'
+import { GEAR } from '../art/gear'
+import sheet from '../assets/gear.webp?url'
 import { useForge } from '../store'
 
 export function Slider({ label, value, min, max, step = 0.05, unit = 'mm', on, hint }: {
@@ -85,8 +87,16 @@ export function useChapters() {
   return ok
 }
 
+/** An accessory's picture, cut from the sheet made by tools/gear. */
+export function GearPic({ name }: { name: string }) {
+  const i = GEAR.findIndex((g) => g.name === name), rows = Math.ceil(GEAR.length / 12)
+  return <span className="gearpic" style={{ backgroundImage: `url("${sheet}")`, backgroundSize: `1200% ${rows * 100}%`, backgroundPosition: `${((i % 12) / 11) * 100}% ${(Math.floor(i / 12) / Math.max(1, rows - 1)) * 100}%` }} />
+}
+
 export function ArtPreview({ art }: { art: Art }) {
   useIcons(); useChapters()
+  if (art.kind === 'gear') return <span className="art gear"><GearPic name={art.name} /></span>
+  if (art.kind === 'model') return <span className="art gear"><img src={art.thumb} alt="" /></span>
   if (art.kind === 'image') return <span className="art"><img src={art.data} alt="" className={art.invert ? 'inv' : ''} /></span>
   if (art.kind === 'text') return <span className="art text" style={{ fontFamily: `"${art.font}"` }}>{art.text.slice(0, 3)}</span>
   return <span className="art" key={artKey(art)} title={artLabel(art)} dangerouslySetInnerHTML={{ __html: artSvg(art) ?? '' }} />

@@ -1,3 +1,5 @@
+import { gearInfo } from './art/gear'
+
 // The design document: everything needed to rebuild a pad. Sizes are millimetres.
 
 export type PadType = 'tacticus' | 'phobos' | 'gravis' | 'terminator'
@@ -8,6 +10,9 @@ export type Art =
   | { kind: 'mark'; name: string }
   | { kind: 'chapter'; name: string }
   | { kind: 'text'; text: string; font: string }
+  | { kind: 'gear'; name: string } // a small sculpt: an accessory
+  /** Someone's own 3D model as an accessory: a height map, and how deep it is for each mm of size. */
+  | { kind: 'model'; id: string; name: string; data: string; tall: number; thumb: string }
   | { kind: 'image'; id: string; name: string; data: string; invert: boolean; threshold: number; depth: boolean }
 
 export type Relief = 'flat' | 'bevel' | 'round' | 'chisel' | 'outline' | 'depth'
@@ -23,7 +28,7 @@ export interface SymbolLayer {
   rotation: number // degrees, clockwise as seen from outside
   flip: boolean
   relief: Relief
-  height: number // negative = carved in
+  height: number // negative = carved in; for accessories, 1 = as sculpted
   soft: number // 0..1, how far the bevel or rounding reaches in
   weight: number // thicken (+) or thin (-) the artwork, mm
   gap: number // clear space kept around the symbol, mm
@@ -31,7 +36,15 @@ export interface SymbolLayer {
   plateSize: number // relative to the symbol
   plateHeight: number
   hidden: boolean
+  // accessories only
+  sink: number // how far it is pushed into the pad, mm
+  sag: number // for runs: how far it hangs, mm at 4 mm from its middle
+  reach: number // for bolted runs: share of the way to the pad's edge
+  bolted: boolean // whether a run ends in bolts, or carries on round the edge
 }
+export const isGear = (a: Art) => a.kind === 'gear' || a.kind === 'model'
+/** What a run (a chain, a belt…) is made of, or undefined for a single piece. */
+export const runInfo = (a: Art) => { const g = a.kind === 'gear' ? gearInfo(a.name) : undefined; return g?.period ? g : undefined }
 
 export type Profile = 'none' | 'flat' | 'bevel' | 'stepped' | 'channel' | 'double' | 'chain'
 export type EdgeCut = 'straight' | 'crenel' | 'teeth' | 'scallop'
@@ -99,12 +112,22 @@ export interface Surface {
 }
 
 /** The areas that can be painted in the preview. */
-export type Zone = 'panel' | 'pattern' | 'trim' | 'symbol' | 'detail'
+export type Material = 'bone' | 'steel' | 'brass' | 'leather' | 'paper' | 'wax' | 'fur'
+export type Zone = 'panel' | 'pattern' | 'trim' | 'symbol' | 'detail' | Material
 /** Preview colours. An empty pattern colour means the surface pattern matches the panel. */
 export type Colours = Record<Zone, string> & { metal: Record<Zone, boolean> }
-export const ZONES: Zone[] = ['panel', 'pattern', 'trim', 'symbol', 'detail']
-export const colours = (c: Record<Zone, string>, metal: Zone[] = []): Colours =>
-  ({ ...c, metal: Object.fromEntries(ZONES.map((z) => [z, metal.includes(z)])) as Record<Zone, boolean> })
+/** What accessories are made of; the number stored in their height maps counts from 1 in this order. */
+export const MATERIALS: Material[] = ['bone', 'steel', 'brass', 'leather', 'paper', 'wax', 'fur']
+export const ZONES: Zone[] = ['panel', 'pattern', 'trim', 'symbol', 'detail', ...MATERIALS]
+const MADE_OF: Record<Material, string> = { bone: '#ddd0ab', steel: '#a3abb1', brass: '#c99a3e', leather: '#6b4328', paper: '#e6d5a4', wax: '#a3181c', fur: '#7f7a74' }
+export const colours = (c: Record<Exclude<Zone, Material>, string>, metal: Zone[] = []): Colours =>
+  ({ ...MADE_OF, ...c, metal: Object.fromEntries(ZONES.map((z) => [z, metal.includes(z) || z === 'steel' || z === 'brass'])) as Record<Zone, boolean> })
+/** New colours for the pad, leaving the accessories as they were painted. */
+export function repaint(was: Colours, now: Colours): Colours {
+  const out = { ...now, metal: { ...now.metal } }
+  for (const m of MATERIALS) { out[m] = was[m]; out.metal[m] = was.metal[m] }
+  return out
+}
 export const PAINT = colours({ panel: '#2f4a73', pattern: '', trim: '#c9a24b', symbol: '#e9e4d6', detail: '#a9adad' })
 
 export interface Design {
@@ -122,6 +145,11 @@ export interface Design {
   paint: Colours // only for the preview
 }
 
+/** Whether two designs need the same pad, leaving out the accessories that sit on it. */
+export function samePad(a: Design, b: Design) {
+  const own = (d: Design) => d.symbols.filter((s) => !isGear(s.art)), x = own(a), y = own(b)
+  return (Object.keys(a) as (keyof Design)[]).every((k) => k === 'name' || k === 'paint' || k === 'symbols' || a[k] === b[k]) && x.length === y.length && x.every((s, i) => s === y[i])
+}
 /** Whether two designs have the same shape, whatever their name and colours. */
 export const sameShape = (a: Design, b: Design) => (Object.keys(a) as (keyof Design)[]).every((k) => k === 'name' || k === 'paint' || a[k] === b[k])
 
@@ -180,8 +208,14 @@ export function newSymbol(art: Art, over: Partial<SymbolLayer> = {}): SymbolLaye
   return {
     id: newId(), art, x: 0, y: 0, size: 5.4, stretch: 1, rotation: 0, flip: false,
     relief: 'flat', height: 0.35, soft: 0.35, weight: 0, gap: 0.25,
-    plate: 'none', plateSize: 1.25, plateHeight: 0.2, hidden: false, ...over,
+    plate: 'none', plateSize: 1.25, plateHeight: 0.2, hidden: false, sink: 0, sag: 0, reach: 1, bolted: true, ...over,
   }
+}
+/** An accessory at the size it was sculpted. Your own models start at 4 mm, no deeper than 2 mm. */
+export function newGear(art: Art, over: Partial<SymbolLayer> = {}): SymbolLayer {
+  const g = art.kind === 'gear' ? gearInfo(art.name) : undefined
+  const height = art.kind === 'model' ? Math.max(0.2, Math.min(1, Math.round(50 / art.tall) / 100)) : 1
+  return newSymbol(art, { size: g?.size ?? 4, height, gap: 0, bolted: g?.bolted ?? true, ...(g?.period ? { rotation: -25, sag: 0.4 } : {}), ...over })
 }
 
 export function newDesign(pad: PadType = 'tacticus'): Design {
@@ -194,6 +228,7 @@ export function newDesign(pad: PadType = 'tacticus'): Design {
 /** Key under which an artwork's prepared mask is cached. */
 export function artKey(a: Art): string {
   switch (a.kind) {
+    case 'model': return `model:${a.id}`
     case 'image': return `image:${a.id}:${a.invert}:${a.threshold}:${a.depth}`
     case 'text': return `text:${a.font}:${a.text}`
     default: return `${a.kind}:${a.name}`
@@ -203,6 +238,7 @@ export function artKey(a: Art): string {
 /** Every artwork a design needs before it can be built. */
 export function artsIn(d: Design): Art[] {
   const out = d.symbols.filter((s) => !s.hidden).map((s) => s.art)
+  if (d.symbols.some((s) => !s.hidden && s.bolted && runInfo(s.art))) out.push({ kind: 'gear', name: 'anchor' })
   if (d.surface.pattern === 'icon') out.push(d.surface.art)
   for (const t of [d.upper, d.lower]) if (t.profile !== 'none' && !isChain(t.profile) && t.detail === 'icon') out.push(t.detailArt)
   return out

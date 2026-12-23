@@ -4,8 +4,9 @@ import { LineMaterial } from 'three/addons/lines/LineMaterial.js'
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js'
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
-import { ZONES, type Colours, type SymbolLayer } from './design'
-import type { BuiltPad } from './geometry/build'
+import { MATERIALS, ZONES, isGear, runInfo, type Colours, type SymbolLayer, type Zone } from './design'
+import { STRIDE, roomOn, type BuiltPad } from './geometry/build'
+import { GEAR_STRIDE, boltSize, bow, runSpan, type GearMesh } from './geometry/worn'
 import { localCoords, middleOf, surfaceFor, type Frame, type V3 } from './geometry/surface'
 import { edit, useForge } from './store'
 
@@ -26,7 +27,9 @@ export class Viewer {
   /** The pad's middle lines, up and across, shown while a symbol is dragged. */
   private guides: [LineSegments2, LineSegments2]
   private handle: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>
-  private colours = { panel: { value: RESIN.clone() }, pattern: { value: RESIN.clone() }, trim: { value: RESIN.clone() }, symbol: { value: RESIN.clone() }, detail: { value: RESIN.clone() } }
+  private gear = new THREE.Group()
+  private gearSkin: THREE.MeshStandardMaterial
+  private colours = Object.fromEntries(ZONES.map((z) => [z, { value: RESIN.clone() }])) as Record<Zone, { value: THREE.Color }>
   private metal = { value: ZONES.map(() => 0) } // how metallic each of ZONES is
   private dirty = true
   private glide: { from: THREE.Vector3; to: THREE.Vector3; t: number } | null = null
@@ -52,7 +55,7 @@ export class Viewer {
     key.position.set(-22, 21, -8); rim.position.set(24, -2, -30)
     key.castShadow = true
     key.shadow.mapSize.set(2048, 2048)
-    key.shadow.bias = -0.0004; key.shadow.normalBias = 0.03
+    key.shadow.intensity = 0.6; key.shadow.radius = 3; key.shadow.bias = -0.0004; key.shadow.normalBias = 0.03
     Object.assign(key.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9, near: 5, far: 70 })
     const target = new THREE.Object3D()
     target.position.set(0, 0, -34)
@@ -62,7 +65,8 @@ export class Viewer {
 
     this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), this.material())
     this.mesh.castShadow = this.mesh.receiveShadow = true
-    this.scene.add(this.mesh)
+    this.gearSkin = this.material(true)
+    this.scene.add(this.mesh, this.gear)
     this.outline = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#f0b429', depthTest: false, transparent: true }))
     this.outline.renderOrder = 5; this.outline.frustumCulled = false
     this.handle = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshBasicMaterial({ color: '#f0b429', depthTest: false, transparent: true }))
@@ -105,16 +109,18 @@ export class Viewer {
   }
 
   /** Resin, with paint zones blended per pixel so their borders stay sharp. */
-  private material() {
+  private material(gear = false) {
     const m = new THREE.MeshStandardMaterial({ roughness: 0.6, metalness: 0.04 })
     m.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, { cPanel: this.colours.panel, cPattern: this.colours.pattern, cTrim: this.colours.trim, cSymbol: this.colours.symbol, cDetail: this.colours.detail, zoneMetal: this.metal })
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 zone; varying vec3 vZone;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvZone = zone;')
+      Object.assign(s.uniforms, { cPanel: this.colours.panel, cPattern: this.colours.pattern, cTrim: this.colours.trim, cSymbol: this.colours.symbol, cDetail: this.colours.detail, cMat: { value: MATERIALS.map((m) => this.colours[m].value) }, zoneMetal: this.metal })
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 zone; varying vec3 vZone;' + (gear ? ' attribute float ink; varying float vInk;' : '')).replace('#include <begin_vertex>', '#include <begin_vertex>\nvZone = zone;' + (gear ? ' vInk = ink;' : ''))
       s.fragmentShader = s.fragmentShader
         .replace('#include <common>', `#include <common>
-          varying vec3 vZone; uniform vec3 cPanel, cPattern, cTrim, cSymbol, cDetail; uniform float zoneMetal[5];
+          varying vec3 vZone; ${gear ? 'varying float vInk;' : ''} uniform vec3 cPanel, cPattern, cTrim, cSymbol, cDetail, cMat[7]; uniform float zoneMetal[12];
           float zoneEdge(float v) { float w = max(fwidth(v), 1e-4) * 0.75; return smoothstep(0.5 - w, 0.5 + w, v); }`)
-        .replace('#include <color_fragment>', `float zt = zoneEdge(vZone.x), zd = zoneEdge(vZone.z), zs = zoneEdge(vZone.y);
+        // an accessory's material is spelled in three bits, counting from 1
+        .replace('#include <color_fragment>', gear ? `ivec3 zb = ivec3(step(0.5, vZone)); int zk = clamp(zb.x + zb.y * 2 + zb.z * 4 - 1, 0, 6);
+          diffuseColor.rgb = cMat[zk] * (1.0 - 0.72 * smoothstep(0.03, 0.75, vInk)); float zm = zoneMetal[5 + zk];` : `float zt = zoneEdge(vZone.x), zd = zoneEdge(vZone.z), zs = zoneEdge(vZone.y);
           diffuseColor.rgb = mix(mix(mix(cPanel, cPattern, zd), mix(cTrim, cDetail, zd), zt), cSymbol, zs);
           float zm = mix(mix(mix(zoneMetal[0], zoneMetal[1], zd), mix(zoneMetal[2], zoneMetal[4], zd), zt), zoneMetal[3], zs);`)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.3, zm);')
@@ -158,13 +164,30 @@ export class Viewer {
   }
 
   setPad(b: BuiltPad) {
-    const geo = new THREE.BufferGeometry(), buf = new THREE.InterleavedBuffer(b.vertices, 9)
+    const geo = new THREE.BufferGeometry(), buf = new THREE.InterleavedBuffer(b.vertices, STRIDE)
     geo.setAttribute('position', new THREE.InterleavedBufferAttribute(buf, 3, 0))
     geo.setAttribute('normal', new THREE.InterleavedBufferAttribute(buf, 3, 3))
     geo.setAttribute('zone', new THREE.InterleavedBufferAttribute(buf, 3, 6))
     geo.setIndex(new THREE.BufferAttribute(b.triangles, 1))
     this.mesh.geometry.dispose()
     this.mesh.geometry = geo
+    this.dirty = true
+  }
+
+  setGear(list: GearMesh[]) {
+    for (const m of this.gear.children as THREE.Mesh[]) m.geometry.dispose()
+    this.gear.clear()
+    for (const g of list) {
+      const geo = new THREE.BufferGeometry(), buf = new THREE.InterleavedBuffer(g.vertices, GEAR_STRIDE)
+      geo.setAttribute('position', new THREE.InterleavedBufferAttribute(buf, 3, 0))
+      geo.setAttribute('normal', new THREE.InterleavedBufferAttribute(buf, 3, 3))
+      geo.setAttribute('zone', new THREE.InterleavedBufferAttribute(buf, 3, 6))
+      geo.setAttribute('ink', new THREE.InterleavedBufferAttribute(buf, 1, 9))
+      geo.setIndex(new THREE.BufferAttribute(g.triangles, 1))
+      const m = new THREE.Mesh(geo, this.gearSkin)
+      m.castShadow = m.receiveShadow = true
+      this.gear.add(m)
+    }
     this.dirty = true
   }
 
@@ -183,10 +206,22 @@ export class Viewer {
     if (!s) return
     const surf = surfaceFor(useForge.getState().design), f = surf.walk(surf.centre, s.x, s.y)
     const r = (s.rotation * Math.PI) / 180, c = Math.cos(r), n = Math.sin(r), pts: number[] = []
-    const hw = (s.size / 2) * Math.max(0.35, s.stretch) + 0.25, hh = s.size / 2 + 0.25, lift = Math.max(0, s.height) + 0.4
+    const hw = (s.size / 2) * Math.max(0.35, s.stretch) + 0.25, hh = s.size / 2 + 0.25, lift = isGear(s.art) ? 0.7 : Math.max(0, s.height) + 0.4
     const put = (a: number, b: number): V3 => {
       const q = surf.walk(f, a * c + b * n, -a * n + b * c)
       return [0, 1, 2].map((k) => q.p[k] + q.n[k] * lift) as V3
+    }
+    const run = this.span(s, f)
+    if (run) { // a band round the whole chain, with a handle for turning it
+      const { from, to, half } = run, M = 40, at = (a: number, y: number) => put(a, bow(s, a) + y)
+      // past the edge of the dome there is nothing to follow, so the band stops there
+      const on = (a: number, y: number) => { const b = bow(s, a) + y, u = a * c + b * n, v = -a * n + b * c, q = surf.walk(f, u, v), [x, z] = localCoords(f, q.p, q.n); return Math.hypot(x - u, z - v) < 0.12 }
+      for (let i = 0; i <= M; i++) { const a = from + ((to - from) * i) / M; if (on(a, half)) pts.push(...at(a, half)) }
+      for (let i = M; i >= 0; i--) { const a = from + ((to - from) * i) / M; if (on(a, -half)) pts.push(...at(a, -half)) }
+      this.outline.geometry.dispose()
+      this.outline.geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pts, 3))
+      this.handle.position.set(...at(Math.min(to * 0.8, 2.8), half))
+      return
     }
     const N = 14
     for (const [ax, ay, bx, by] of [[-1, 1, 1, 1], [1, 1, 1, -1], [1, -1, -1, -1], [-1, -1, -1, 1]])
@@ -194,6 +229,15 @@ export class Viewer {
     this.outline.geometry.dispose()
     this.outline.geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pts, 3))
     this.handle.position.set(...put(hw, hh))
+  }
+
+  /** Where a chain, belt or other run reaches along its own line, or null for anything else. */
+  private span(s: SymbolLayer, f: Frame) {
+    const g = runInfo(s.art)
+    if (!g) return null
+    const d = useForge.getState().design, surf = surfaceFor(d), end = s.bolted ? boltSize(g, s) / 2 : 0
+    const [from, to] = runSpan(surf, f, s, roomOn(surf, d.side), s.bolted ? end + 0.2 : 0)
+    return { from: from - end, to: to + end, half: s.size / 2 + 0.2 }
   }
 
   /** Draw the middle lines over the part of the pad facing the camera. */
@@ -245,7 +289,7 @@ export class Viewer {
 
   private bindPointer() {
     const el = this.renderer.domElement
-    type Grab = { id: string; mode: 'move' | 'turn'; dx: number; dy: number; frame: Frame; size0: number; r0: number; a0: number; rot0: number; middle: number }
+    type Grab = { id: string; mode: 'move' | 'turn'; dx: number; dy: number; frame: Frame; size0: number; r0: number; a0: number; rot0: number; middle: number; fixed?: boolean }
     let grab: Grab | null = null
     const hit = (e: PointerEvent) => {
       const { o, d } = this.ray(e), surf = surfaceFor(useForge.getState().design), p = surf.raycast(o, d)
@@ -254,12 +298,19 @@ export class Viewer {
     const pick = (e: PointerEvent) => {
       const h = hit(e)
       if (!h) return null
-      const list = useForge.getState().design.symbols
+      // the open tab's own pieces come first; otherwise accessories, which lie on top
+      const { design, tab } = useForge.getState(), gear = tab !== 'symbols'
+      const list = [...design.symbols.filter((s) => isGear(s.art) !== gear), ...design.symbols.filter((s) => isGear(s.art) === gear)]
       for (let i = list.length - 1; i >= 0; i--) {
         const s = list[i]
         if (s.hidden) continue
         const fr = h.surf.walk(h.surf.centre, s.x, s.y), [a, b] = localCoords(fr, h.f.p, h.f.n)
         const r = (s.rotation * Math.PI) / 180, u = a * Math.cos(r) - b * Math.sin(r), v = a * Math.sin(r) + b * Math.cos(r)
+        const run = this.span(s, fr)
+        if (run) {
+          if (u > run.from && u < run.to && Math.abs(v - bow(s, u)) < run.half) return { s, fr, h }
+          continue
+        }
         if (Math.abs(u) <= (s.size / 2) * s.stretch && Math.abs(v) <= s.size / 2) return { s, fr, h }
       }
       return null
@@ -276,7 +327,7 @@ export class Viewer {
       if (sel && onHandle(e)) {
         const surf = surfaceFor(st.design), frame = surf.walk(surf.centre, sel.x, sel.y), h = hit(e)
         const [a, b] = h ? localCoords(frame, h.f.p, h.f.n) : [sel.size / 2, sel.size / 2]
-        grab = { id: sel.id, mode: 'turn', dx: 0, dy: 0, frame, size0: sel.size, r0: Math.max(0.3, Math.hypot(a, b)), a0: Math.atan2(b, a), rot0: sel.rotation, middle: 0 }
+        grab = { id: sel.id, mode: 'turn', dx: 0, dy: 0, frame, size0: sel.size, r0: Math.max(0.3, Math.hypot(a, b)), a0: Math.atan2(b, a), rot0: sel.rotation, middle: 0, fixed: !!runInfo(sel.art) }
         this.guide(sel)
       } else {
         const k = pick(e)
@@ -285,7 +336,7 @@ export class Viewer {
         const middle = middleOf(st.design)
         grab = { id: k.s.id, mode: 'move', dx: k.s.x - x, dy: k.s.y - y, frame: k.fr, size0: 0, r0: 0, a0: 0, rot0: 0, middle }
         this.guide(k.s)
-        st.select(k.s.id); st.setTab('symbols')
+        st.select(k.s.id); st.setTab(isGear(k.s.art) ? 'gear' : 'symbols')
       }
       e.stopImmediatePropagation()
       this.controls.enabled = false
@@ -312,7 +363,7 @@ export class Viewer {
         rot = ((((rot + 180) % 360) + 360) % 360) - 180
         const near = Math.round(rot / 45) * 45
         if (Math.abs(rot - near) < 4 && !e.altKey) rot = near === -180 ? 180 : near
-        edit.symbol(grab.id, { size: round(Math.min(12, Math.max(1, (grab.size0 * Math.hypot(a, b)) / grab.r0))), rotation: Math.round(rot) })
+        edit.symbol(grab.id, { ...(grab.fixed ? {} : { size: round(Math.min(12, Math.max(1, (grab.size0 * Math.hypot(a, b)) / grab.r0))) }), rotation: Math.round(rot) })
       }
     }
     const up = () => {

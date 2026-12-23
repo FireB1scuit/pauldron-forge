@@ -6,3 +6,4 @@ playwright-report/
 # reference models belong to their authors: never commit them
 *.stl
 *.blend
+__pycache__/
